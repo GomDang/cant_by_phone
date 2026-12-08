@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="캔트게이지" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>캔트게이지 v1.5</title>
+  <title>캔트게이지 v1.6</title>
   <link id="pwa-manifest" rel="manifest" href="" />
   <link id="apple-touch-icon" rel="apple-touch-icon" href="" />
   <style>
@@ -917,7 +917,7 @@
     <header class="app-header">
       <div class="app-title-group">
         <span class="app-title">캔트게이지</span>
-        <span class="app-version">v1.5</span>
+        <span class="app-version">v1.6</span>
       </div>
       <div class="header-actions">
         <button id="btn-nav-menu" class="btn-header" style="display: none;" onclick="navigateTo('screen-menu')">메뉴</button>
@@ -1234,14 +1234,14 @@
         <rect x="206" y="234" width="100" height="44" rx="10" fill="#E2E8F0"/>
         <circle cx="256" cy="256" r="14" fill="#22C55E"/>
         <text x="256" y="165" fill="#4ADE80" font-family="sans-serif" font-size="68" font-weight="800" text-anchor="middle">CANT</text>
-        <text x="256" y="385" fill="#38BDF8" font-family="sans-serif" font-size="44" font-weight="700" text-anchor="middle">v1.5</text>
+        <text x="256" y="385" fill="#38BDF8" font-family="sans-serif" font-size="44" font-weight="700" text-anchor="middle">v1.6</text>
       </svg>`;
       const iconUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSvg);
       const appleIconEl = document.getElementById("apple-touch-icon");
       if (appleIconEl) appleIconEl.href = iconUrl;
 
       const manifestObj = {
-        name: "캔트게이지 v1.5",
+        name: "캔트게이지 v1.6",
         short_name: "캔트게이지",
         description: "철도궤도 1435mm 환산캔트 측정 현장용 앱",
         start_url: "./",
@@ -1395,7 +1395,7 @@
         if (appState.maBuffer.length === 0 && appState.platform !== "demo") {
           const statusEl = document.getElementById("menu-device-status");
           if (statusEl) {
-            statusEl.textContent = "센서 신호 대기 중 (PC면 미리보기 사용)";
+            statusEl.textContent = "센서 무응답 (HTTPS 접속 확인 또는 미리보기)";
             statusEl.className = "badge-warn";
           }
         }
@@ -1418,8 +1418,10 @@
 
       const now = performance.now();
       let gyroRate = 0;
-      if (event.rotationRate && typeof event.rotationRate.beta === "number") {
-        gyroRate = (event.rotationRate.beta * Math.PI) / 180.0;
+      if (event.rotationRate && typeof event.rotationRate.alpha === "number") {
+        // Use pitch rate (alpha in DeviceMotion rotationRate) aligned with osSign
+        const rawRate = typeof event.rotationRate.alpha === "number" ? event.rotationRate.alpha : 0;
+        gyroRate = osSign * ((rawRate * Math.PI) / 180.0);
       }
       appState.gyroRateRad = gyroRate;
 
@@ -1646,7 +1648,11 @@
       intVal: null,
       decVal: null,
       intAnimId: null,
-      decAnimId: null
+      decAnimId: null,
+      intAnimating: false,
+      decAnimating: false,
+      intPending: null,
+      decPending: null
     };
 
     // Cubic ease-in-out for smooth acceleration and deceleration
@@ -1654,7 +1660,7 @@
       return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     }
 
-    function buildStrip(values, isDec) {
+    function buildStrip(values) {
       const track = document.createElement("div");
       track.className = "slot-reel-track";
       values.forEach(v => {
@@ -1666,52 +1672,70 @@
       return track;
     }
 
+    function formatIntLabel(n) {
+      if (n > 0) return `+${n}`;
+      if (n < 0) return `${n}`;
+      return "0";
+    }
+
     function animateReel(el, prevVal, nextVal, key, isDec) {
-      if (slotState[key + "AnimId"]) {
-        cancelAnimationFrame(slotState[key + "AnimId"]);
-        slotState[key + "AnimId"] = null;
+      // If currently rolling, queue latest target so current roll completes smoothly
+      if (slotState[key + "Animating"]) {
+        slotState[key + "Pending"] = nextVal;
+        return;
       }
 
       if (prevVal === null || prevVal === nextVal) {
         el.innerHTML = "";
-        el.appendChild(buildStrip([nextVal], isDec));
+        el.appendChild(buildStrip([nextVal]));
         slotState[key + "Val"] = nextVal;
         return;
       }
 
-      const direction = nextVal > prevVal ? 1 : -1;
+      const nPrev = parseInt(prevVal, 10);
+      const nNext = parseInt(nextVal, 10);
       const stripItems = [];
 
-      if (!isDec) {
-        const nPrev = Number(prevVal);
-        const nNext = Number(nextVal);
-        const step = direction;
-        if (!Number.isNaN(nPrev) && !Number.isNaN(nNext) && Math.abs(nNext - nPrev) <= 6 && nPrev * nNext >= 0) {
-          for (let cur = nPrev; cur !== nNext + step; cur += step) {
-            const prefix = cur > 0 ? "+" : "";
-            stripItems.push(`${prefix}${cur}`);
+      if (!Number.isNaN(nPrev) && !Number.isNaN(nNext) && nPrev !== nNext) {
+        const diff = nNext - nPrev;
+        const direction = diff > 0 ? 1 : -1;
+        const absDiff = Math.abs(diff);
+
+        if (absDiff <= 6) {
+          for (let i = 0; i <= absDiff; i++) {
+            const cur = nPrev + i * direction;
+            stripItems.push(isDec ? String(((cur % 10) + 10) % 10) : formatIntLabel(cur));
           }
         } else {
-          const midVal = direction > 0 ? `${prevVal}→` : `${prevVal}←`;
-          stripItems.push(prevVal, midVal, nextVal);
+          // Sample up to 5 intermediate steps safely without unbounded loops
+          const steps = 5;
+          for (let i = 0; i <= steps; i++) {
+            const cur = Math.round(nPrev + (diff * i) / steps);
+            stripItems.push(isDec ? String(((cur % 10) + 10) % 10) : formatIntLabel(cur));
+          }
         }
       } else {
-        const dPrev = Number(prevVal);
-        const dNext = Number(nextVal);
-        const step = direction;
-        for (let cur = dPrev; cur !== dNext + step; cur += step) {
-          stripItems.push(String(((cur % 10) + 10) % 10));
-        }
+        stripItems.push(prevVal, nextVal);
       }
 
       const totalSteps = stripItems.length - 1;
+      if (totalSteps <= 0) {
+        el.innerHTML = "";
+        el.appendChild(buildStrip([nextVal]));
+        slotState[key + "Val"] = nextVal;
+        return;
+      }
+
+      slotState[key + "Animating"] = true;
+      slotState[key + "Pending"] = null;
+
       const startOffset = 0;
       const endOffset = -totalSteps * SLOT_ROW_HEIGHT;
-      const duration = Math.min(420, Math.max(180, totalSteps * 95));
+      const duration = Math.min(280, Math.max(130, totalSteps * 65));
       const startTime = performance.now();
 
       el.innerHTML = "";
-      const track = buildStrip(stripItems, isDec);
+      const track = buildStrip(stripItems);
       track.style.transform = `translateY(${startOffset}px)`;
       el.appendChild(track);
 
@@ -1725,9 +1749,16 @@
           slotState[key + "AnimId"] = requestAnimationFrame(stepFrame);
         } else {
           slotState[key + "AnimId"] = null;
+          slotState[key + "Animating"] = false;
           slotState[key + "Val"] = nextVal;
           el.innerHTML = "";
-          el.appendChild(buildStrip([nextVal], isDec));
+          el.appendChild(buildStrip([nextVal]));
+
+          const pending = slotState[key + "Pending"];
+          slotState[key + "Pending"] = null;
+          if (pending !== null && pending !== nextVal) {
+            animateReel(el, nextVal, pending, key, isDec);
+          }
         }
       }
 
@@ -1736,32 +1767,33 @@
 
     function updateSlotDisplay(intEl, decEl, nextInt, nextDec, isStable) {
       if (isStable) {
-        // Snap cleanly without rolling animation once stabilized
         ["int", "dec"].forEach(k => {
           if (slotState[k + "AnimId"]) {
             cancelAnimationFrame(slotState[k + "AnimId"]);
             slotState[k + "AnimId"] = null;
           }
+          slotState[k + "Animating"] = false;
+          slotState[k + "Pending"] = null;
         });
         slotState.intVal = nextInt;
         slotState.decVal = nextDec;
         intEl.innerHTML = "";
-        intEl.appendChild(buildStrip([nextInt], false));
+        intEl.appendChild(buildStrip([nextInt]));
         decEl.innerHTML = "";
-        decEl.appendChild(buildStrip([nextDec], true));
+        decEl.appendChild(buildStrip([nextDec]));
         return;
       }
 
       if (slotState.intVal !== nextInt) {
         animateReel(intEl, slotState.intVal, nextInt, "int", false);
       } else if (!intEl.firstChild) {
-        intEl.appendChild(buildStrip([nextInt], false));
+        intEl.appendChild(buildStrip([nextInt]));
       }
 
       if (slotState.decVal !== nextDec) {
         animateReel(decEl, slotState.decVal, nextDec, "dec", true);
       } else if (!decEl.firstChild) {
-        decEl.appendChild(buildStrip([nextDec], true));
+        decEl.appendChild(buildStrip([nextDec]));
       }
     }
 
@@ -2092,9 +2124,17 @@
       el.addEventListener("touchend", onEnd);
       el.addEventListener("touchcancel", onEnd);
 
-      el.addEventListener("mousedown", (e) => onStart(e.clientX, e.clientY));
-      window.addEventListener("mousemove", (e) => { if (dragging) onMove(e.clientX, e.clientY, e); });
-      window.addEventListener("mouseup", () => { if (dragging) onEnd(); });
+      const onMouseMove = (e) => { if (dragging) onMove(e.clientX, e.clientY, e); };
+      const onMouseUp = () => {
+        if (dragging) onEnd();
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+      };
+      el.addEventListener("mousedown", (e) => {
+        onStart(e.clientX, e.clientY);
+        window.addEventListener("mousemove", onMouseMove);
+        window.addEventListener("mouseup", onMouseUp);
+      });
     }
 
     // =========================================================================
