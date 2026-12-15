@@ -95,6 +95,12 @@
   @keyframes popin{from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:none;}}
   .modelabel{text-align:center; font-size:19px; font-weight:700; color:var(--muted2); margin-top:10px; height:26px; line-height:26px; white-space:nowrap; overflow:hidden;}
   .modelabel.fixed{color:var(--teal);}
+  .modelabel.calc{color:var(--white);}            /* 계산중: 흰색 */
+  .modelabel.ok{color:#39ff14;}                    /* 안정됨: 밝은 녹색 */
+  /* 레일 밖(|캔트| > 300mm): 캔트값과 위아래 문구 자리를 숨기고 안내 문구만 표시 (레이아웃은 그대로) */
+  .offhide{visibility:hidden;}
+  .offrail{position:absolute; left:16px; right:16px; display:none; align-items:center; justify-content:center; text-align:center;
+    font-size:30px; font-weight:700; line-height:1.4; color:var(--white); z-index:5; pointer-events:none;}
   .readout{display:flex; justify-content:center; align-items:flex-end; margin:6px 0 2px; font-family:var(--num); font-variant-numeric:tabular-nums; font-feature-settings:"tnum";
     font-weight:700; letter-spacing:-0.3px; line-height:1; color:var(--white); transition:color .15s, opacity .2s; white-space:nowrap;}
   .readout .int{font-size:min(calc(var(--appW,100vw) * 0.205),120px);}
@@ -228,7 +234,7 @@
   <button class="btn" onclick="go('diag')"><span class="ic">📈</span><span>진단<small>센서 잡음·진동 확인</small></span></button>
   <button class="btn" onclick="go('help')"><span class="ic">❓</span><span>도움말<small>거치 방법, 부호 규칙, 측정 방법</small></span></button>
   <div class="spacer"></div>
-  <p class="sub" style="text-align:center">Rail Cant Gauge v0.8.1</p>
+  <p class="sub" style="text-align:center">Rail Cant Gauge v0.8.2</p>
 </section>
 
 <!-- 캔트측정 -->
@@ -240,6 +246,7 @@
   <div class="readout nodata" id="readout"><span class="num int" id="rNum"><span class="sg" id="rSg"></span><span class="rl" id="rl0"></span><span class="rl" id="rl1"></span><span class="rl" id="rl2"></span></span><span class="dec dot">.</span><span class="dec rl" id="rl3"></span><span class="ru">mm</span></div>
   <div class="unit"><span id="spread" class="spread"></span></div>
   <div class="dirmsg" id="dirmsg"></div>
+  <div class="offrail" id="offRail">수평계를<br>레일 위에 올려주세요</div>
   <div class="actions">
     <button class="btn outline" id="measBtn" onclick="measureToggle()">측정</button>
     <button class="btn teal" id="saveBtn" onclick="saveRecord()">저장</button>
@@ -323,20 +330,21 @@
     <p id="helpDevice"></p>
     <button class="btn" onclick="changeDevice()">기종 다시 선택</button>
   </div>
-  <p class="sub" style="text-align:center">Rail Cant Gauge v0.8.1</p>
+  <p class="sub" style="text-align:center">Rail Cant Gauge v0.8.2</p>
 </section>
 </div><!-- /#app -->
 
 <script>
 'use strict';
 /* ================= 상수 ================= */
-const VERSION = '0.8.1';
+const VERSION = '0.8.2';
 const L_MEAS = 1500;    // 측정 기준길이 (mm): 레일 위 좌우 접촉점 간 거리
 const L_CAL  = 1360;    // 캘리브레이션 1·2단계(수평계 방식)의 접촉점 간 거리 (mm)
 const L_DISP = 1435;    // 표시 기준길이 (mm)
 const BLOCK  = 20;      // 수평계 스케일 블럭 높이 (mm)
 const MAX_REC = 30;
-const RANGE  = 200;     // 측정 범위 (mm)
+const RANGE  = 200;     // 측정 범위 (mm): 넘으면 경고 팝업
+const OFF_RAIL = 300;   // |캔트| > 300mm → 레일 위에 놓이지 않은 것으로 보고 캔트값 대신 안내 문구 표시
 const REV_TOL = 1.0;    // 반전 허용오차 (mm) — 합격이어도 제로는 반전 결과로 항상 보정
 const G = 9.80665;
 /* ===== 요구사항 (V0.8.0): 허용오차 1mm, 3초 이내 안정 =====
@@ -650,7 +658,7 @@ function warnings(r){
   if(r){
     if(S.calib && S.calib.faceSign && r.sz * S.calib.faceSign < -0.5) w.push(['화면이 하늘을 향하도록 놓으세요.', 'danger']);
     else if(Math.abs(r.sx) > Math.sin(5 * Math.PI / 180)) w.push(['폰이 옆으로 기울어 있습니다. 거치 상태를 확인하세요.', '']);
-    if(Math.abs(r.cant) > RANGE) w.push(['측정 범위(±200mm)를 벗어났습니다.', 'danger']);
+    if(Math.abs(r.cant) > RANGE && Math.abs(r.cant) <= OFF_RAIL) w.push(['측정 범위(±200mm)를 벗어났습니다.', 'danger']);   // 300mm 초과는 안내 문구로 대신함
   }
   return w;
 }
@@ -711,9 +719,26 @@ function renderMeasure(){
     spread = r && isFinite(r.sd) ? 2 * r.sd : null;
     if(meas.phase === 'wait'){ label = '측정 준비 중… 움직이지 마세요'; mb.textContent = '대기…'; mb.disabled = true; }
     else if(meas.phase === 'collect'){ label = `측정 중… ${Math.max(0, Math.ceil(P.M - (now() - meas.tStart)))}초`; mb.textContent = '측정 중'; mb.disabled = true; }
-    else { label = stable ? '● 실시간 (안정)' : '○ 실시간 (안정화 중)'; mb.textContent = '측정'; mb.disabled = !r; }
+    else { label = stable ? '안정됨' : '계산중'; mb.textContent = '측정'; mb.disabled = !r; }
   }
+  // 레일 밖 판정 (측정값 고정 상태는 제외)
+  const offRail = meas.phase !== 'done' && r && Math.abs(r.cant) > OFF_RAIL;
+  [ml, ro, $('spread').parentNode, $('dirmsg')].forEach(el => el.classList.toggle('offhide', !!offRail));
+  const orEl = $('offRail');
+  if(offRail){
+    orEl.style.top = ml.offsetTop + 'px';
+    orEl.style.height = ($('dirmsg').offsetTop + $('dirmsg').offsetHeight - ml.offsetTop) + 'px';
+    orEl.style.display = 'flex';
+    if(meas.phase !== 'idle') meas.phase = 'idle';      // 측정 중이었다면 취소
+    mb.textContent = '측정'; mb.disabled = true; $('saveBtn').disabled = true;
+    reelShown = null;                                    // 레일에 다시 올리면 숫자를 바로 표시(굴림 없이)
+    return;
+  }
+  orEl.style.display = 'none'; $('saveBtn').disabled = false;
   ml.textContent = label; ml.classList.toggle('fixed', fixed);
+  const idle = !fixed && meas.phase === 'idle';
+  ml.classList.toggle('ok', idle && stable);
+  ml.classList.toggle('calc', idle && !stable);
   $('spread').textContent = spread != null ? `오차범위 ${pm(spread)}` : '';
   if(val == null){ ro.classList.add('nodata'); ro.classList.remove('stable'); $('dirmsg').textContent = ''; return; }
   const f = fmt(val);
@@ -729,7 +754,10 @@ function renderMeasure(){
 function saveRecord(){
   let v;
   if(meas.phase === 'done') v = meas.value;
-  else if(meas.phase === 'idle' && result) v = liveDisplay(result);
+  else if(meas.phase === 'idle' && result){
+    if(Math.abs(result.cant) > OFF_RAIL) return;      // 레일 밖 값은 저장하지 않음
+    v = liveDisplay(result);
+  }
   else return;
   if(v == null) return;
   // 데이터는 즉시 저장 (애니메이션 중 앱이 꺼져도 값은 남음)
