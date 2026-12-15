@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>MES 파일 복원 뷰어 — mesfile_restore V1.6.0</title>
+<style>
+  /* [프로젝트 규칙] 최소 글자 크기 14px 전체 적용 */
+  body { font-family: "Pretendard","Malgun Gothic","Apple SD Gothic Neo",-apple-system,"Segoe UI",Roboto,sans-serif; margin: 16px; color: #222; font-size: 14px; }
+  h2 { margin-bottom: 4px; font-size: 20px; }
+  .sub { color: #555; font-size: 14px; margin-bottom: 14px; }
+  .panel {
+    border: 1px solid #ddd; border-radius: 10px; padding: 14px 18px; margin-bottom: 14px; background: #fafbfc;
+  }
+  .panel h3 { margin: 0 0 10px 0; font-size: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 8px; }
+  .fileGroup { display: flex; flex-direction: column; gap: 3px; }
+  .fileGroup label { font-size: 14px; color: #444; }
+  input[type=file] { font-size: 14px; max-width: 260px; }
+  .chk { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+  #statusMsg { font-size: 14px; margin-top: 6px; min-height: 20px; }
+  #chartWrapper { position: relative; width: 100%; border: 1px solid #e5e5e5; border-radius: 8px; overflow: hidden; background: #fff; }
+  #chart, #overlay { display: block; width: 100%; }
+  #overlay { position: absolute; top: 0; left: 0; pointer-events: none; }
+  #chart { touch-action: none; cursor: crosshair; }
+  #navControls button {
+    font-size: 14px; padding: 6px 12px; margin-right: 6px; border-radius: 6px; border: 1px solid #999;
+    background: #fff; cursor: pointer;
+  }
+  #navControls button:hover { background: #eee; }
+  #navControls { margin: 10px 0 4px 0; }
+  #posLabel { font-weight: bold; margin: 0 10px; font-size: 14px; }
+  #zoomLabel { font-weight: bold; margin: 0 14px 0 4px; font-size: 14px; }
+  #infoPanel {
+    font-size: 14px; border: 1px solid #ccc; border-radius: 8px; padding: 10px 14px; background: #fafafa;
+    max-width: 900px; line-height: 1.7;
+  }
+  .legendNote { font-size: 14px; color: #777; margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<h2>MES 파일 복원 뷰어 — mesfile_restore (V1.6.0)</h2>
+<div class="sub">MES 파일을 불러와 측정(원본) 선형과 복원(역필터) 선형을 비교합니다. 채널과 불확도 밴드는 선택적으로 표시할 수 있습니다. 서버 업로드 없이 로컬에서만 처리됩니다.</div>
+
+<div class="panel">
+  <h3>① MES 파일 불러오기</h3>
+  <div class="row">
+    <div class="fileGroup">
+      <label>MES 파일 (필수)</label>
+      <input type="file" id="mesFileInput" accept=".mes,.MES">
+    </div>
+  </div>
+  <div id="statusMsg"></div>
+</div>
+
+<div class="panel">
+  <h3>② 표시 옵션</h3>
+  <div class="row">
+    <span style="font-size:14px;color:#444;">채널 선택:</span>
+    <label class="chk"><input type="checkbox" class="chChk" data-ch="lining" checked> 라이닝</label>
+    <label class="chk"><input type="checkbox" class="chChk" data-ch="level_left" checked> 레벨링 좌</label>
+    <label class="chk"><input type="checkbox" class="chChk" data-ch="level_right" checked> 레벨링 우</label>
+    <label class="chk"><input type="checkbox" class="chChk" data-ch="cant"> 캔트(참고, 미복원)</label>
+    <span style="width:14px;"></span>
+    <label class="chk"><input type="checkbox" id="chkShowRestored" checked> 복원선형 표시</label>
+    <label class="chk"><input type="checkbox" id="chkShowBand" checked> 불확도 밴드 표시</label>
+  </div>
+</div>
+
+<div id="chartWrapper">
+  <canvas id="chart" height="420"></canvas>
+  <canvas id="overlay" height="420"></canvas>
+</div>
+
+<div id="navControls">
+  <button id="zoomOutBtn" title="가로축 축소(화면 중심 기준)">🔍− 축소</button>
+  <button id="zoomResetBtn" title="전체 구간 보기">⟲ 전체보기</button>
+  <button id="zoomInBtn" title="가로축 확대(화면 중심 기준)">🔍+ 확대</button>
+  <span id="zoomLabel">-</span>
+  <span style="border-left:1px solid #ccc; height:18px; display:inline-block; vertical-align:middle; margin:0 6px;"></span>
+  <button id="navMinus10">◀◀ -10m</button>
+  <button id="navMinus1">◀ -1m</button>
+  <span id="posLabel">position: -</span>
+  <button id="navPlus1">+1m ▶</button>
+  <button id="navPlus10">+10m ▶▶</button>
+</div>
+<div class="legendNote">
+  ※ 확대/축소는 마우스 휠 또는 버튼으로, 화면 중심(또는 마우스 위치) 기준으로 가로(거리) 범위만 좁아지거나 넓어집니다.
+  차트를 마우스로 드래그하면 다른 구간으로 이동할 수 있고, 클릭하면 그 위치에 커서가 표시됩니다. 더블클릭하면 전체보기로 복귀합니다.
+</div>
+<div id="infoPanel">MES 파일을 선택하면 측정/복원 값이 여기 표시됩니다.</div>
+
+<script>
+"use strict";
+// ===================== versine_core (FFT/복원 계산, versine_core.js 발췌) =====================
+const VV = {};
+
+VV.nextPow2 = function (n) { let p = 1; while (p < n) p <<= 1; return p; };
+
+VV.fftInPlace = function (re, im, inverse) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = ((inverse ? 1 : -1) * 2 * Math.PI) / len;
+    const wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let curWr = 1, curWi = 0;
+      for (let j = 0; j < len / 2; j++) {
+        const ur = re[i + j], ui = im[i + j];
+        const vr = re[i + j + len / 2] * curWr - im[i + j + len / 2] * curWi;
+        const vi = re[i + j + len / 2] * curWi + im[i + j + len / 2] * curWr;
+        re[i + j] = ur + vr; im[i + j] = ui + vi;
+        re[i + j + len / 2] = ur - vr; im[i + j + len / 2] = ui - vi;
+        const nWr = curWr * wr - curWi * wi, nWi = curWr * wi + curWi * wr;
+        curWr = nWr; curWi = nWi;
+      }
+    }
+  }
+  if (inverse) { for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; } }
+};
+
+VV.GEOMETRY_DEFAULT = {
+  lining: { d1: 5.55, d2: 3.55, L: 9.10 },
+  level_left: { d1: 5.30, d2: 3.41, L: 8.71 },
+  level_right: { d1: 5.30, d2: 3.41, L: 8.71 },
+};
+VV.EPS = 0.30;
+VV.WIENER_ALPHA_DEFAULT = 0.05;
+
+VV.transferFunction = function (freq, d1, d2, L) {
+  const a1 = (2 * Math.PI * freq * d1), a2 = (2 * Math.PI * freq * d2);
+  const t1re = (d2 / L) * Math.cos(-a1), t1im = (d2 / L) * Math.sin(-a1);
+  const t2re = (d1 / L) * Math.cos(a2), t2im = (d1 / L) * Math.sin(a2);
+  return { re: 1 - (t1re + t2re), im: -(t1im + t2im) };
+};
+
+VV.detrendLinear = function (y) {
+  const n = y.length;
+  let sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (let i = 0; i < n; i++) { sx += i; sy += y[i]; sxx += i * i; sxy += i * y[i]; }
+  const denom = n * sxx - sx * sx;
+  const a = denom !== 0 ? (n * sxy - sx * sy) / denom : 0;
+  const b = (sy - a * sx) / n;
+  const detrended = new Float64Array(n), trend = new Float64Array(n);
+  for (let i = 0; i < n; i++) { trend[i] = a * i + b; detrended[i] = y[i] - trend[i]; }
+  return { detrended, trend };
+};
+
+VV.taperWindow = function (n, alpha) {
+  const w = new Float64Array(n);
+  if (n <= 1 || alpha <= 0) { w.fill(1); return w; }
+  const edge = alpha / 2;
+  for (let i = 0; i < n; i++) {
+    const x = i / (n - 1);
+    if (x < edge) w[i] = 0.5 * (1 + Math.cos(Math.PI * (x / edge - 1)));
+    else if (x > 1 - edge) w[i] = 0.5 * (1 + Math.cos(Math.PI * ((x - (1 - edge)) / edge)));
+    else w[i] = 1;
+  }
+  return w;
+};
+
+VV.inverseFilterAt = function (Hre, Him, method, eps, alpha) {
+  const mag = Math.hypot(Hre, Him);
+  const safe = mag < 1e-12 ? 1e-12 : mag;
+  if (method === "clip") {
+    const invRe = Hre / (safe * safe), invIm = -Him / (safe * safe);
+    const cap = 1 / eps, scale = Math.min(1, cap * safe);
+    return { re: invRe * scale, im: invIm * scale };
+  }
+  if (method === "wiener") {
+    const denom = safe * safe + alpha;
+    return { re: Hre / denom, im: -Him / denom };
+  }
+  if (method === "exclude_b5") {
+    if (mag < eps) return { re: 1, im: 0 };
+    return { re: Hre / (safe * safe), im: -Him / (safe * safe) };
+  }
+  throw new Error("unknown method: " + method);
+};
+
+VV.restoreChannel = function (y, dx, d1, d2, L, method, eps, alpha, taperAlpha) {
+  const n = y.length;
+  if (n < 4) return Float64Array.from(y);
+  eps = eps === undefined ? VV.EPS : eps;
+  alpha = alpha === undefined ? VV.WIENER_ALPHA_DEFAULT : alpha;
+  taperAlpha = taperAlpha === undefined ? 0.1 : taperAlpha;
+  const { detrended, trend } = VV.detrendLinear(y);
+  const window = VV.taperWindow(n, taperAlpha);
+  const N = VV.nextPow2(2 * n);
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (let i = 0; i < n; i++) re[i] = detrended[i] * window[i];
+  VV.fftInPlace(re, im, false);
+  for (let k = 0; k < N; k++) {
+    const freq = (k <= N / 2 ? k : k - N) / (N * dx);
+    const H = VV.transferFunction(freq, d1, d2, L);
+    const Hinv = VV.inverseFilterAt(H.re, H.im, method, eps, alpha);
+    const xr = re[k], xi = im[k];
+    re[k] = xr * Hinv.re - xi * Hinv.im;
+    im[k] = xr * Hinv.im + xi * Hinv.re;
+  }
+  VV.fftInPlace(re, im, true);
+  const floor = 0.15;
+  const restored = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const w = Math.max(window[i], floor); restored[i] = re[i] / w + trend[i]; }
+  return restored;
+};
+
+VV.computeBand = function (y, dx, d1, d2, L, eps, alpha) {
+  const clip = VV.restoreChannel(y, dx, d1, d2, L, "clip", eps, alpha);
+  const wiener = VV.restoreChannel(y, dx, d1, d2, L, "wiener", eps, alpha);
+  const excl = VV.restoreChannel(y, dx, d1, d2, L, "exclude_b5", eps, alpha);
+  const n = y.length;
+  const lower = new Float64Array(n), upper = new Float64Array(n), bandWidth = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const lo = Math.min(clip[i], wiener[i], excl[i]), hi = Math.max(clip[i], wiener[i], excl[i]);
+    lower[i] = lo; upper[i] = hi; bandWidth[i] = hi - lo;
+  }
+  return { center: clip, lower, upper, bandWidth };
+};
+</script>
+<script>
+"use strict";
+// ===================== versine_data (MES 파싱 + 1m 리샘플 + 파이프라인, versine_data.js 발췌) =====================
+const HEADER_NUM_RE = /^\s*([A-Za-z0-9_]+)\s*=\s*([-+0-9.eE]+)\s*$/;
+
+VV.parseHeaderGeometry = function (headerLines) {
+  const kv = {};
+  for (const line of headerLines) {
+    const m = HEADER_NUM_RE.exec(line.trim());
+    if (m) { const v = parseFloat(m[2]); if (!Number.isNaN(v)) kv[m[1]] = v; }
+  }
+  const geometry = JSON.parse(JSON.stringify(VV.GEOMETRY_DEFAULT));
+  if ("Sehne_lRicht" in kv && "Sehne_aRicht" in kv) {
+    const L = kv["Sehne_lRicht"], d2 = kv["Sehne_aRicht"];
+    geometry.lining = { d1: L - d2, d2: d2, L: L };
+  }
+  if ("Sehne_n0" in kv && "Sehne_n1" in kv) {
+    const L = kv["Sehne_n0"], d2 = kv["Sehne_n1"];
+    geometry.level_left = { d1: L - d2, d2: d2, L: L };
+    geometry.level_right = { d1: L - d2, d2: d2, L: L };
+  }
+  return geometry;
+};
+
+VV.parseMesText = function (text, filename) {
+  const rawLines = text.split(/\r\n|\r|\n/);
+  const headerLines = [], dataLines = [];
+  let inTab = false;
+  for (const line of rawLines) {
+    const s = line.trim();
+    if (s.startsWith("========= BeginOfTab")) { inTab = true; continue; }
+    if (s.startsWith("========== EndOfTab")) { inTab = false; continue; }
+    if (inTab) { if (s) dataLines.push(s); } else headerLines.push(line);
+  }
+  if (dataLines.length === 0) throw new Error(`'${filename}'에서 BeginOfTab~EndOfTab 데이터 구간을 찾지 못했습니다.`);
+  const geometry = VV.parseHeaderGeometry(headerLines);
+  const n = dataLines.length;
+  const position = new Float64Array(n), lining_mm = new Float64Array(n), cant_mm = new Float64Array(n);
+  const level_left_mm = new Float64Array(n), level_right_mm = new Float64Array(n);
+  let count = 0;
+  for (const s of dataLines) {
+    const parts = s.split(/\s+/).filter(Boolean);
+    if (parts.length < 5) continue;
+    position[count] = parseFloat(parts[0]);
+    lining_mm[count] = parseFloat(parts[1]) * 1000;
+    cant_mm[count] = parseFloat(parts[2]) * 1000;
+    level_left_mm[count] = parseFloat(parts[3]) * 1000;
+    level_right_mm[count] = parseFloat(parts[4]) * 1000;
+    count++;
+  }
+  const trim = (arr) => arr.slice(0, count);
+  const direction = (count > 1 && position[1] - position[0] >= 0) ? "increasing" : "decreasing";
+  return {
+    filename: filename || "unknown.MES",
+    position: trim(position), lining_mm: trim(lining_mm), cant_mm: trim(cant_mm),
+    level_left_mm: trim(level_left_mm), level_right_mm: trim(level_right_mm),
+    geometry, record_direction: direction, n: count,
+  };
+};
+
+VV.resampleUniform = function (mes) {
+  const pos = mes.position, n = pos.length;
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => pos[a] - pos[b]);
+  const posSorted = order.map((i) => pos[i]);
+  const fracCounts = new Map();
+  for (const p of pos) {
+    const f = Math.round(((p - Math.floor(p)) % 1) * 1000) / 1000;
+    fracCounts.set(f, (fracCounts.get(f) || 0) + 1);
+  }
+  let modeFrac = 0, best = -1;
+  for (const [f, c] of fracCounts) if (c > best) { best = c; modeFrac = f; }
+  const lo = posSorted[0], hi = posSorted[posSorted.length - 1];
+  let start = Math.floor(lo - modeFrac) + modeFrac;
+  if (start < lo) start += 1.0;
+  const gridInc = [];
+  for (let x = start; x <= hi + 1e-6; x += 1.0) gridInc.push(x);
+
+  function interp(valuesOrdered) {
+    const out = new Float64Array(gridInc.length);
+    let idx = 0;
+    for (let k = 0; k < gridInc.length; k++) {
+      const x = gridInc[k];
+      while (idx < posSorted.length - 2 && posSorted[idx + 1] < x) idx++;
+      const i0 = order[idx], i1 = order[Math.min(idx + 1, n - 1)];
+      const x0 = pos[i0], x1 = pos[i1], y0 = valuesOrdered[i0], y1 = valuesOrdered[i1];
+      out[k] = x1 === x0 ? y0 : y0 + (y1 - y0) * ((x - x0) / (x1 - x0));
+    }
+    return out;
+  }
+
+  const channels = {
+    lining_mm: interp(mes.lining_mm), cant_mm: interp(mes.cant_mm),
+    level_left_mm: interp(mes.level_left_mm), level_right_mm: interp(mes.level_right_mm),
+  };
+  let grid;
+  if (mes.record_direction === "decreasing") {
+    grid = gridInc.slice().reverse();
+    for (const k of Object.keys(channels)) channels[k] = channels[k].slice().reverse();
+  } else grid = gridInc;
+  return { grid: Float64Array.from(grid), channels };
+};
+
+VV.CHANNEL_GEOMETRY_KEY = { lining: "lining_mm", level_left: "level_left_mm", level_right: "level_right_mm" };
+
+VV.runPipeline = function (mes, opts) {
+  opts = opts || {};
+  const eps = opts.eps === undefined ? VV.EPS : opts.eps;
+  const alpha = opts.alpha === undefined ? VV.WIENER_ALPHA_DEFAULT : opts.alpha;
+  const { grid, channels: resampled } = VV.resampleUniform(mes);
+  const dx = 1.0;
+  const channels = {};
+  for (const ch of ["lining", "level_left", "level_right"]) {
+    const key = VV.CHANNEL_GEOMETRY_KEY[ch];
+    const geom = mes.geometry[ch];
+    const measured = resampled[key];
+    const band = VV.computeBand(measured, dx, geom.d1, geom.d2, geom.L, eps, alpha);
+    channels[ch] = { measured, center: band.center, lower: band.lower, upper: band.upper };
+  }
+  channels["cant"] = { measured: resampled.cant_mm };
+  return { mes, gridPosition: grid, channels };
+};
+</script>
+<script>
+"use strict";
+// ===================== UI (Canvas 렌더러, OFFBD4WIN 패턴 / versine_canvas_ui 축약) =====================
+const CHANNEL_COLOR = { lining: "#277DA1", level_left: "#43AA8B", level_right: "#9B5DE5", cant: "#6C757D" };
+const CHANNEL_LABEL = { lining: "라이닝", level_left: "레벨링 좌", level_right: "레벨링 우", cant: "캔트(참고, 미복원)" };
+const FONT_FAMILY = '"Pretendard","Malgun Gothic","Apple SD Gothic Neo",-apple-system,"Segoe UI",Roboto,sans-serif';
+const FONT_MIN_PX = 14;
+const ZOOM_STEP = 1.5, MIN_SPAN_M = 20;
+
+const STATE = {
+  mes: null, result: null,
+  channelVisible: { lining: true, level_left: true, level_right: true, cant: false },
+  showRestored: true, showBand: true,
+  cursorPos: null, fullXRange: null, currentXRange: null,
+  mainYRange: [-10, 10],
+};
+
+function el(id) { return document.getElementById(id); }
+function setStatus(msg, isError) {
+  const box = el("statusMsg"); box.textContent = msg; box.style.color = isError ? "#D62828" : "#2A6F97";
+}
+function readFileAsText(file, encoding) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    if (encoding) reader.readAsText(file, encoding); else reader.readAsText(file);
+  });
+}
+function hexToRgba(hex, a) {
+  const v = hex.replace("#", "");
+  const r = parseInt(v.substring(0, 2), 16), g = parseInt(v.substring(2, 4), 16), b = parseInt(v.substring(4, 6), 16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+function wireFileInputs() {
+  el("mesFileInput").addEventListener("change", async (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    try {
+      const text = await readFileAsText(file, "iso-8859-1");
+      STATE.mes = VV.parseMesText(text, file.name);
+      STATE.result = VV.runPipeline(STATE.mes);
+      setStatus(`[MES] ${file.name}: ${STATE.mes.n}개 레코드, 기록방향=${STATE.mes.record_direction}, ` +
+        `position ${STATE.mes.position[0].toFixed(1)} → ${STATE.mes.position[STATE.mes.n - 1].toFixed(1)} m`);
+      renderAll();
+    } catch (e) {
+      setStatus("MES 파싱/계산 오류: " + e.message, true);
+    }
+  });
+}
+
+function refreshAfterOptionChange() {
+  drawChart();
+  if (STATE.cursorPos !== null) renderCursorInfo(STATE.cursorPos); else drawOverlay();
+}
+function wireOptions() {
+  document.querySelectorAll(".chChk").forEach((cb) => {
+    cb.addEventListener("change", () => { STATE.channelVisible[cb.dataset.ch] = cb.checked; refreshAfterOptionChange(); });
+  });
+  el("chkShowRestored").addEventListener("change", (e) => { STATE.showRestored = e.target.checked; refreshAfterOptionChange(); });
+  el("chkShowBand").addEventListener("change", (e) => { STATE.showBand = e.target.checked; refreshAfterOptionChange(); });
+}
+
+// ---- lane/좌표 변환 ----
+const LANE = { TOP_MARGIN: 36, BOTTOM_MARGIN: 34, LEFT: 64, RIGHT: 16, MAIN_H: 360 };
+let MAIN_LANE = null;
+
+function computeLane() {
+  const mainTop = LANE.TOP_MARGIN;
+  MAIN_LANE = { y0: mainTop, y1: mainTop + LANE.MAIN_H };
+  return MAIN_LANE.y1 + LANE.BOTTOM_MARGIN;
+}
+function plotXRange() { const cv = el("chart"); return { L: LANE.LEFT, R: cv.clientWidth - LANE.RIGHT }; }
+function posToPx(pos) {
+  const { L, R } = plotXRange(); const [a, b] = STATE.currentXRange;
+  if (b === a) return L;
+  return L + ((pos - a) / (b - a)) * (R - L);
+}
+function pxToPos(px) {
+  const { L, R } = plotXRange(); const [a, b] = STATE.currentXRange;
+  if (R === L) return a;
+  return a + ((px - L) / (R - L)) * (b - a);
+}
+function valToPy(val, y0, y1) {
+  if (y1 === y0) return (MAIN_LANE.y0 + MAIN_LANE.y1) / 2;
+  const t = (val - y0) / (y1 - y0);
+  return MAIN_LANE.y1 - t * (MAIN_LANE.y1 - MAIN_LANE.y0);
+}
+
+function sizeCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = Math.max(1, Math.round(W * dpr));
+  cv.height = Math.max(1, Math.round(H * dpr));
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  return { g, W, H };
+}
+function setCanvasHeights(totalH) { el("chart").style.height = totalH + "px"; el("overlay").style.height = totalH + "px"; }
+
+function niceTicks(lo, hi, count) {
+  const span = hi - lo;
+  if (span <= 0) return [lo];
+  const rough = span / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(rough)));
+  const norm = rough / mag;
+  let step;
+  if (norm < 1.5) step = 1 * mag; else if (norm < 3) step = 2 * mag; else if (norm < 7) step = 5 * mag; else step = 10 * mag;
+  const ticks = [];
+  const start = Math.ceil(lo / step) * step;
+  for (let v = start; v <= hi; v += step) ticks.push(Math.round(v * 100) / 100);
+  return ticks;
+}
+
+function computeMainYRange() {
+  let lo = Infinity, hi = -Infinity;
+  if (STATE.result) {
+    for (const ch of ["lining", "level_left", "level_right"]) {
+      const c = STATE.result.channels[ch];
+      for (const arr of [c.measured, c.center, c.lower, c.upper]) {
+        for (let i = 0; i < arr.length; i++) { if (arr[i] < lo) lo = arr[i]; if (arr[i] > hi) hi = arr[i]; }
+      }
+    }
+    const cm = STATE.result.channels.cant.measured;
+    for (let i = 0; i < cm.length; i++) { if (cm[i] < lo) lo = cm[i]; if (cm[i] > hi) hi = cm[i]; }
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) { lo = -10; hi = 10; }
+  const pad = Math.max(1, (hi - lo) * 0.08);
+  STATE.mainYRange = [lo - pad, hi + pad];
+}
+
+function drawChart() {
+  if (!STATE.result) return;
+  const cv = el("chart");
+  if (!cv.clientWidth) return;
+  const totalH = computeLane();
+  setCanvasHeights(totalH);
+  const { g, W } = sizeCanvas(cv);
+  const L = LANE.LEFT, R = W - LANE.RIGHT;
+  const lane = MAIN_LANE;
+  const [y0, y1] = STATE.mainYRange;
+
+  g.font = `${FONT_MIN_PX}px ${FONT_FAMILY}`;
+  g.textBaseline = "middle";
+
+  g.strokeStyle = "#e5e5e5"; g.lineWidth = 1;
+  g.strokeRect(L, lane.y0, R - L, lane.y1 - lane.y0);
+
+  g.save();
+  g.beginPath(); g.rect(L, lane.y0, R - L, lane.y1 - lane.y0); g.clip();
+
+  g.strokeStyle = "#eee"; g.fillStyle = "#666"; g.textAlign = "right";
+  const ticks = niceTicks(y0, y1, 6);
+  for (const t of ticks) {
+    const py = valToPy(t, y0, y1);
+    g.beginPath(); g.moveTo(L, py); g.lineTo(R, py); g.stroke();
+    g.fillText(t.toFixed(0), L - 6, py);
+  }
+  g.strokeStyle = "#999"; g.lineWidth = 1;
+  const zy = valToPy(0, y0, y1);
+  g.beginPath(); g.moveTo(L, zy); g.lineTo(R, zy); g.stroke();
+
+  const x = Array.from(STATE.result.gridPosition);
+
+  for (const ch of ["lining", "level_left", "level_right"]) {
+    if (!STATE.channelVisible[ch]) continue;
+    const d = STATE.result.channels[ch];
+    const color = CHANNEL_COLOR[ch];
+    if (STATE.showBand) {
+      g.fillStyle = hexToRgba(color, 0.18);
+      g.beginPath();
+      for (let i = 0; i < x.length; i++) {
+        const px = posToPx(x[i]), py = valToPy(d.upper[i], y0, y1);
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      for (let i = x.length - 1; i >= 0; i--) {
+        const px = posToPx(x[i]), py = valToPy(d.lower[i], y0, y1);
+        g.lineTo(px, py);
+      }
+      g.closePath(); g.fill();
+    }
+    if (STATE.showRestored) {
+      g.strokeStyle = color; g.lineWidth = 1.6; g.setLineDash([6, 4]);
+      g.beginPath();
+      for (let i = 0; i < x.length; i++) {
+        const px = posToPx(x[i]), py = valToPy(d.center[i], y0, y1);
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.stroke(); g.setLineDash([]);
+    }
+    g.strokeStyle = color; g.lineWidth = 1.4;
+    g.beginPath();
+    for (let i = 0; i < x.length; i++) {
+      const px = posToPx(x[i]), py = valToPy(d.measured[i], y0, y1);
+      if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.stroke();
+  }
+
+  if (STATE.channelVisible.cant) {
+    const d = STATE.result.channels.cant;
+    g.strokeStyle = CHANNEL_COLOR.cant; g.lineWidth = 1.3; g.setLineDash([2, 3]);
+    g.beginPath();
+    for (let i = 0; i < x.length; i++) {
+      const px = posToPx(x[i]), py = valToPy(d.measured[i], y0, y1);
+      if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.stroke(); g.setLineDash([]);
+  }
+
+  g.restore();
+
+  // x축
+  g.strokeStyle = "#999"; g.fillStyle = "#333"; g.textAlign = "center";
+  g.font = `${FONT_MIN_PX}px ${FONT_FAMILY}`;
+  const yAxis = lane.y1;
+  g.beginPath(); g.moveTo(L, yAxis); g.lineTo(R, yAxis); g.stroke();
+  const [a, b] = STATE.currentXRange;
+  const xticks = niceTicks(Math.min(a, b), Math.max(a, b), 8);
+  for (const t of xticks) {
+    const px = posToPx(t);
+    if (px < L || px > R) continue;
+    g.beginPath(); g.moveTo(px, yAxis); g.lineTo(px, yAxis + 5); g.stroke();
+    g.fillText(t.toFixed(0) + "m", px, yAxis + 5 + FONT_MIN_PX);
+  }
+
+  // 범례
+  g.textAlign = "left"; g.textBaseline = "middle";
+  const items = [["측정", "#333", "line"], ["복원(중심)", "#333", "dash"], ["불확도 밴드", "rgba(100,100,100,0.3)", "fill"]];
+  let lx = L; const ly = 10;
+  for (const [label, color, kind] of items) {
+    if (kind === "fill") { g.fillStyle = color; g.fillRect(lx, ly - 6, 16, 12); }
+    else { g.strokeStyle = color; g.lineWidth = 2; g.setLineDash(kind === "dash" ? [5, 3] : []); g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + 16, ly); g.stroke(); g.setLineDash([]); }
+    g.fillStyle = "#333"; g.fillText(label, lx + 20, ly);
+    lx += 20 + g.measureText(label).width + 18;
+  }
+}
+
+function nearestIndex(arr, pos) {
+  let lo = 0, hi = arr.length - 1;
+  if (hi <= lo) return 0;
+  const inc = arr[arr.length - 1] >= arr[0];
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if ((arr[mid] < pos) === inc) lo = mid; else hi = mid;
+  }
+  return Math.abs(arr[lo] - pos) <= Math.abs(arr[hi] - pos) ? lo : hi;
+}
+
+// mes 파일의 position 값은 F점(전위) 기준이다. 3점 측정장치(R-M-F)의 실제 d1(F-M)/d2(M-R)
+// 거리(m)를 현재 줌 배율의 m당 픽셀 스케일로 환산해 화면상 R/M/F 각 지점의 x좌표(px)와,
+// 그에 대응하는 position 값(F 기준 데이터 배열에서의 보간 위치)을 함께 계산한다. 진행방향
+// (F가 선두)은 차트가 항상 "측정 진행방향 좌→우"로 표시되므로 화면상 F가 오른쪽(선두),
+// R이 왼쪽(후미)이 된다.
+function getFrameGeometry() {
+  const geom = (STATE.mes && STATE.mes.geometry && STATE.mes.geometry.level_left) || { d1: 5.3, d2: 3.4 };
+  return { fm: geom.d1, mr: geom.d2 };
+}
+function computeFrameAnchors(cursorPos) {
+  const { L, R } = plotXRange();
+  const [a, b] = STATE.currentXRange;
+  const { fm, mr } = getFrameGeometry();
+  if (b === a) {
+    return { fPx: L, mPx: L, rPx: L, posF: cursorPos, posM: cursorPos, posR: cursorPos, fm, mr };
+  }
+  const pxPerMeter = Math.abs(R - L) / Math.abs(b - a);
+  const fPx = posToPx(cursorPos);
+  const mPx = fPx - fm * pxPerMeter;
+  const rPx = mPx - mr * pxPerMeter;
+  return { fPx, mPx, rPx, posF: cursorPos, posM: pxToPos(mPx), posR: pxToPos(rPx), fm, mr };
+}
+
+// R-M-F 측정장치 일러스트. 각 채널 값=0인 기준 가로선(제로라인) 위에 겹쳐서 그린다.
+function drawMeasuringFrame(g, anchors) {
+  const { fPx, mPx, rPx } = anchors;
+  const [y0, y1] = STATE.mainYRange;
+  const zy = valToPy(0, y0, y1); // 각 채널 값=0 기준 가로선
+
+  // 틱(수직선) 길이는 기존(6px) 대비 4배로 키워 일러스트를 더 눈에 띄게 표시한다.
+  // 일러스트 아래쪽(틱 하단)이 제로라인에 닿고, 바/라벨은 그 위쪽에 놓인다.
+  const ICON_TICK_LEN = 24;
+  const tickBot = zy, tickTop = zy - ICON_TICK_LEN;
+  const barY = tickTop;
+  const labelY = barY - 12;
+
+  g.save();
+  g.strokeStyle = "#1565C0"; g.fillStyle = "#1565C0"; g.lineWidth = 3;
+  g.lineCap = "butt";
+  // 상부 수평 바 (제로라인 위, R~F)
+  g.beginPath(); g.moveTo(rPx, barY); g.lineTo(fPx, barY); g.stroke();
+  // R/M/F 세 지점의 수직 틱 (제로라인에서 위로, 하단이 제로라인에 닿음)
+  for (const px of [rPx, mPx, fPx]) {
+    g.beginPath(); g.moveTo(px, tickTop); g.lineTo(px, tickBot); g.stroke();
+  }
+  // 라벨: 줌아웃되어 R/M/F 간격이 좁아지면(겹침 방지) F만 표시
+  g.font = `bold ${FONT_MIN_PX}px ${FONT_FAMILY}`;
+  g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#111";
+  const totalSpanPx = Math.abs(fPx - rPx);
+  const LABEL_HIDE_THRESHOLD_PX = 40;
+  if (totalSpanPx < LABEL_HIDE_THRESHOLD_PX) {
+    g.fillText("F", fPx, labelY);
+  } else {
+    g.fillText("R", rPx, labelY);
+    g.fillText("M", mPx, labelY);
+    g.fillText("F", fPx, labelY);
+  }
+  g.restore();
+}
+
+// position(F 기준) 배열에서, 임의의 F-position 값에 대한 채널 값을 선형보간한다.
+function interpAtPosition(grid, values, targetPos) {
+  const n = grid.length;
+  if (n === 0) return NaN;
+  if (n === 1) return values[0];
+  const inc = grid[n - 1] >= grid[0];
+  if (inc) {
+    if (targetPos <= grid[0]) return values[0];
+    if (targetPos >= grid[n - 1]) return values[n - 1];
+  } else {
+    if (targetPos >= grid[0]) return values[0];
+    if (targetPos <= grid[n - 1]) return values[n - 1];
+  }
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    const leftSide = inc ? grid[mid] <= targetPos : grid[mid] >= targetPos;
+    if (leftSide) lo = mid; else hi = mid;
+  }
+  const span = grid[hi] - grid[lo];
+  const t = span === 0 ? 0 : (targetPos - grid[lo]) / span;
+  return values[lo] + t * (values[hi] - values[lo]);
+}
+
+// 커서 기준선(M점)과 각 채널 커브가 교차하는 위치에 값 라벨을 표시한다.
+function drawCursorCurveLabels(g, anchors) {
+  const { L, R } = plotXRange();
+  const grid = Array.from(STATE.result.gridPosition);
+  const [y0, y1] = STATE.mainYRange;
+  const targetPos = anchors.posM;
+  const mPx = anchors.mPx;
+
+  const labels = [];
+  for (const ch of ["lining", "level_left", "level_right", "cant"]) {
+    if (!STATE.channelVisible[ch]) continue;
+    const d = STATE.result.channels[ch];
+    if (!d) continue;
+    const color = CHANNEL_COLOR[ch];
+    const measuredVal = interpAtPosition(grid, d.measured, targetPos);
+    labels.push({ py: valToPy(measuredVal, y0, y1), text: measuredVal.toFixed(2) + "mm", color });
+    if (ch !== "cant" && STATE.showRestored) {
+      const centerVal = interpAtPosition(grid, d.center, targetPos);
+      labels.push({ py: valToPy(centerVal, y0, y1), text: centerVal.toFixed(2) + "mm", color });
+    }
+  }
+  if (!labels.length) return;
+
+  // 라벨끼리 겹치지 않도록 y 기준 정렬 후 최소 간격 확보
+  labels.sort((p, q) => p.py - q.py);
+  const MIN_GAP = FONT_MIN_PX + 2;
+  for (let i = 1; i < labels.length; i++) {
+    if (labels[i].py - labels[i - 1].py < MIN_GAP) labels[i].py = labels[i - 1].py + MIN_GAP;
+  }
+
+  g.save();
+  g.beginPath(); g.rect(L, MAIN_LANE.y0, R - L, MAIN_LANE.y1 - MAIN_LANE.y0); g.clip();
+  g.font = `bold ${FONT_MIN_PX}px ${FONT_FAMILY}`;
+  g.textAlign = "left"; g.textBaseline = "middle";
+  const LABEL_OFFSET_PX = 10;
+  for (const lb of labels) {
+    const tw = g.measureText(lb.text).width;
+    const bx = mPx + LABEL_OFFSET_PX, by = lb.py;
+    g.fillStyle = "rgba(255,255,255,0.85)";
+    g.fillRect(bx - 2, by - FONT_MIN_PX / 2 - 2, tw + 4, FONT_MIN_PX + 4);
+    g.fillStyle = lb.color;
+    g.fillText(lb.text, bx, by);
+  }
+  g.restore();
+}
+
+function drawOverlay() {
+  if (!STATE.result) return;
+  const ov = el("overlay");
+  if (!ov.clientWidth) return;
+  const { g, H } = sizeCanvas(ov);
+  if (STATE.cursorPos === null) return;
+  const anchors = computeFrameAnchors(STATE.cursorPos);
+  // 커서 기준선은 M점 위치에 맞춘다 (mes 파일의 position 값 자체는 F 기준 그대로 유지).
+  g.strokeStyle = "#000"; g.lineWidth = 1; g.setLineDash([3, 3]);
+  g.beginPath(); g.moveTo(anchors.mPx, MAIN_LANE ? MAIN_LANE.y0 : 0); g.lineTo(anchors.mPx, H); g.stroke();
+  g.setLineDash([]);
+  if (MAIN_LANE) {
+    drawMeasuringFrame(g, anchors);
+    drawCursorCurveLabels(g, anchors);
+  }
+}
+
+function renderCursorInfo(pos) {
+  const grid = Array.from(STATE.result.gridPosition);
+  const idx = nearestIndex(grid, pos);
+  el("posLabel").textContent = "position: " + grid[idx].toFixed(1) + " m";
+  let rows = `<b>position:</b> ${grid[idx].toFixed(1)} m<br>`;
+  for (const ch of ["lining", "level_left", "level_right", "cant"]) {
+    const d = STATE.result.channels[ch];
+    if (!d || !STATE.channelVisible[ch]) continue;
+    if (ch === "cant") rows += `<b>${CHANNEL_LABEL[ch]}</b> — 측정: ${d.measured[idx].toFixed(2)}mm<br>`;
+    else rows += `<b>${CHANNEL_LABEL[ch]}</b> — 측정: ${d.measured[idx].toFixed(2)}mm / 복원: ${d.center[idx].toFixed(2)}mm / 밴드: [${d.lower[idx].toFixed(2)}, ${d.upper[idx].toFixed(2)}]mm<br>`;
+  }
+  el("infoPanel").innerHTML = rows;
+  STATE.cursorPos = grid[idx];
+  ensureCursorVisible(STATE.cursorPos);
+  drawOverlay();
+}
+
+// 측정장치 일러스트(R-M-F)가 화면 가장자리 근처로 이동하면, 같은 표시범위(span)를 유지한 채
+// 차트를 pan 한다. 오른쪽 끝은 일러스트의 선두인 F점 기준으로, 왼쪽 끝은 일러스트의 후미인
+// R점 기준으로 여유(MARGIN_FRAC)를 두어, R/F 양끝이 항상 화면 안에 보이도록 한다.
+function ensureCursorVisible(pos) {
+  if (!STATE.currentXRange || !STATE.fullXRange) return;
+  const [a, b] = STATE.currentXRange;
+  const span = b - a;
+  if (span === 0) return;
+  const anchors = computeFrameAnchors(pos);
+  const MARGIN_FRAC = 0.08;
+  const tR = (anchors.posR - a) / span; // 0=화면 왼쪽 끝 기준, R점 위치
+  const tF = (anchors.posF - a) / span; // 1=화면 오른쪽 끝 기준, F점 위치
+  let newA = null;
+  if (tR < MARGIN_FRAC) newA = anchors.posR - MARGIN_FRAC * span;
+  else if (tF > 1 - MARGIN_FRAC) newA = anchors.posF - (1 - MARGIN_FRAC) * span;
+  if (newA === null) return;
+  const newB = newA + span;
+  setXRange(clampRangeToFull([newA, newB]));
+}
+
+function moveCursor(deltaM) {
+  const grid = Array.from(STATE.result.gridPosition);
+  const step = grid[1] >= grid[0] ? 1 : -1;
+  const base = STATE.cursorPos === null ? grid[Math.floor(grid.length / 2)] : STATE.cursorPos;
+  renderCursorInfo(base + deltaM * step);
+}
+
+function clampRangeToFull(range) {
+  const [fa, fb] = STATE.fullXRange;
+  const fullMin = Math.min(fa, fb), fullMax = Math.max(fa, fb);
+  const dirSign = range[1] >= range[0] ? 1 : -1;
+  let lo = Math.min(range[0], range[1]), hi = Math.max(range[0], range[1]);
+  const fullSpan = fullMax - fullMin;
+  if (hi - lo >= fullSpan) { lo = fullMin; hi = fullMax; }
+  else {
+    if (lo < fullMin) { hi += (fullMin - lo); lo = fullMin; }
+    if (hi > fullMax) { lo -= (hi - fullMax); hi = fullMax; }
+    lo = Math.max(lo, fullMin); hi = Math.min(hi, fullMax);
+  }
+  return dirSign >= 0 ? [lo, hi] : [hi, lo];
+}
+function setXRange(range) { STATE.currentXRange = range; updateZoomLabel(); drawChart(); drawOverlay(); }
+function updateZoomLabel() {
+  if (!STATE.currentXRange || !STATE.fullXRange) return;
+  const span = Math.abs(STATE.currentXRange[1] - STATE.currentXRange[0]);
+  const fullSpan = Math.abs(STATE.fullXRange[1] - STATE.fullXRange[0]);
+  el("zoomLabel").textContent = `표시범위 ${Math.round(span)}m / 전체 ${Math.round(fullSpan)}m`;
+}
+function zoomByFactor(factor, aroundPos) {
+  const [a, b] = STATE.currentXRange;
+  const center = aroundPos !== undefined ? aroundPos : (a + b) / 2;
+  const ta = (a - center), tb = (b - center);
+  let newA = center + ta / factor, newB = center + tb / factor;
+  const fullSpan = Math.abs(STATE.fullXRange[1] - STATE.fullXRange[0]);
+  if (Math.abs(newB - newA) < MIN_SPAN_M) { const half = MIN_SPAN_M / 2 * Math.sign(newB - newA || 1); newA = center - half; newB = center + half; }
+  if (Math.abs(newB - newA) > fullSpan) { newA = STATE.fullXRange[0]; newB = STATE.fullXRange[1]; }
+  setXRange(clampRangeToFull([newA, newB]));
+}
+function zoomIn() { zoomByFactor(ZOOM_STEP); }
+function zoomOut() { zoomByFactor(1 / ZOOM_STEP); }
+function zoomReset() { setXRange(STATE.fullXRange.slice()); }
+function wireZoom() {
+  el("zoomInBtn").addEventListener("click", zoomIn);
+  el("zoomOutBtn").addEventListener("click", zoomOut);
+  el("zoomResetBtn").addEventListener("click", zoomReset);
+}
+
+function wireChartEvents() {
+  const cv = el("chart");
+  let drag = null;
+  cv.addEventListener("wheel", (e) => {
+    if (!STATE.result) return;
+    e.preventDefault();
+    const rect = cv.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const aroundPos = pxToPos(px);
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    zoomByFactor(factor, aroundPos);
+  }, { passive: false });
+  cv.addEventListener("pointerdown", (e) => {
+    if (!STATE.result) return;
+    drag = { x: e.clientX, range: STATE.currentXRange.slice() };
+    cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (drag) {
+      const { L, R } = plotXRange();
+      const dxPx = e.clientX - drag.x;
+      const [a0, b0] = drag.range;
+      const dPos = -dxPx / (R - L) * (b0 - a0);
+      setXRange(clampRangeToFull([a0 + dPos, b0 + dPos]));
+    }
+  });
+  cv.addEventListener("pointerup", (e) => {
+    if (drag && Math.abs(e.clientX - drag.x) < 3) {
+      const rect = cv.getBoundingClientRect();
+      renderCursorInfo(pxToPos(e.clientX - rect.left));
+    }
+    drag = null;
+  });
+  cv.addEventListener("pointerleave", () => { drag = null; });
+  cv.addEventListener("dblclick", () => zoomReset());
+
+  document.addEventListener("keydown", (e) => {
+    if (!STATE.result) return;
+    if (e.key === "ArrowRight") { moveCursor(e.shiftKey ? 10 : 1); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { moveCursor(e.shiftKey ? -10 : -1); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { zoomIn(); e.preventDefault(); }
+    else if (e.key === "ArrowDown") { zoomOut(); e.preventDefault(); }
+    else if (e.key === "+" || e.key === "=") { zoomIn(); e.preventDefault(); }
+    else if (e.key === "-" || e.key === "_") { zoomOut(); e.preventDefault(); }
+    else if (e.key === "Home") { zoomReset(); e.preventDefault(); }
+  });
+  window.addEventListener("resize", () => { drawChart(); drawOverlay(); });
+
+  el("navMinus10").addEventListener("click", () => moveCursor(-10));
+  el("navMinus1").addEventListener("click", () => moveCursor(-1));
+  el("navPlus1").addEventListener("click", () => moveCursor(1));
+  el("navPlus10").addEventListener("click", () => moveCursor(10));
+}
+
+function renderAll() {
+  computeMainYRange();
+  const grid = Array.from(STATE.result.gridPosition);
+  STATE.fullXRange = [grid[0], grid[grid.length - 1]];
+  STATE.currentXRange = STATE.fullXRange.slice();
+  drawChart();
+  STATE.cursorPos = grid[Math.floor(grid.length / 2)];
+  renderCursorInfo(STATE.cursorPos);
+  updateZoomLabel();
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  wireFileInputs();
+  wireOptions();
+  wireZoom();
+  wireChartEvents();
+});
+</script>
+</body>
+</html>
