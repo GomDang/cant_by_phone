@@ -228,7 +228,7 @@
   <button class="btn" onclick="go('diag')"><span class="ic">📈</span><span>진단<small>센서 잡음·진동 확인</small></span></button>
   <button class="btn" onclick="go('help')"><span class="ic">❓</span><span>도움말<small>거치 방법, 부호 규칙, 측정 방법</small></span></button>
   <div class="spacer"></div>
-  <p class="sub" style="text-align:center">Rail Cant Gauge v0.8.0</p>
+  <p class="sub" style="text-align:center">Rail Cant Gauge v0.8.1</p>
 </section>
 
 <!-- 캔트측정 -->
@@ -323,15 +323,16 @@
     <p id="helpDevice"></p>
     <button class="btn" onclick="changeDevice()">기종 다시 선택</button>
   </div>
-  <p class="sub" style="text-align:center">Rail Cant Gauge v0.8.0</p>
+  <p class="sub" style="text-align:center">Rail Cant Gauge v0.8.1</p>
 </section>
 </div><!-- /#app -->
 
 <script>
 'use strict';
 /* ================= 상수 ================= */
-const VERSION = '0.8.0';
-const L_MEAS = 1500;    // 측정 기준길이 (mm)
+const VERSION = '0.8.1';
+const L_MEAS = 1500;    // 측정 기준길이 (mm): 레일 위 좌우 접촉점 간 거리
+const L_CAL  = 1360;    // 캘리브레이션 1·2단계(수평계 방식)의 접촉점 간 거리 (mm)
 const L_DISP = 1435;    // 표시 기준길이 (mm)
 const BLOCK  = 20;      // 수평계 스케일 블럭 높이 (mm)
 const MAX_REC = 30;
@@ -1051,7 +1052,7 @@ function calibStep1(){
   $('calibBody').innerHTML = `
     <h2>1단계 · 제로조정</h2>
     <ol>
-      <li>평평한 바닥 또는 레일 위에 수평계를 놓으세요.</li>
+      <li>수평계를 <b>접촉점 간 거리 ${L_CAL}mm</b>로 평평한 곳에 놓으세요.</li>
       <li>수평계의 <b>기포가 중앙</b>에 오도록 맞추세요.</li>
       <li>손을 떼고 <b>[제로 측정]</b>을 누르세요.</li>
     </ol>
@@ -1067,15 +1068,15 @@ function calibStep1(){
 /* ---------- 수평계 2단계: 20mm 블럭 ---------- */
 function calibStep2(){
   cal.step = 2; setStepBar(2);
-  const expect = (BLOCK * L_DISP / L_MEAS).toFixed(1);
+  const expect = (BLOCK * L_DISP / L_CAL).toFixed(1);   // 20mm / 1360mm 기울기를 1435 기준으로 환산 = 21.1
   $('calibBody').innerHTML = `
     <h2>2단계 · 스케일 조정</h2>
     <ol>
       <li>1단계 상태 그대로 두세요.</li>
-      <li><b>스마트폰쪽 접촉점</b>(반대쪽 접촉점에서 1500mm 지점) 바로 아래에 <b>높이 ${BLOCK}mm 블럭</b>을 넣으세요.</li>
+      <li><b>스마트폰쪽 접촉점</b>(반대쪽 접촉점에서 <b>${L_CAL}mm</b> 지점) 바로 아래에 <b>높이 ${BLOCK}mm 블럭</b>을 넣으세요.</li>
       <li>손을 떼고 <b>[블럭 측정]</b>을 누르세요.</li>
     </ol>
-    <p class="sub">⚠ 블럭을 수평계 맨 끝(1800mm 지점)에 놓으면 스케일이 틀어집니다.</p>
+    <p class="sub">⚠ 접촉점 간 거리가 ${L_CAL}mm가 아니거나, 블럭을 접촉점이 아닌 곳에 놓으면 스케일이 틀어집니다.</p>
     ${liveBox()}
     <div class="spacer"></div>
     <div class="row2"><button class="btn" onclick="calibStep1()">◀ 1단계</button><button class="btn primary" id="calBtn">블럭 측정</button></div>`;
@@ -1083,7 +1084,7 @@ function calibStep2(){
     const r = await capture(e.currentTarget);
     const ds = r.s - cal.s0;
     if(Math.abs(ds) < 0.004){ $('calMsg').textContent = '블럭에 의한 기울기가 감지되지 않았습니다. 블럭 위치를 확인하고 다시 측정하세요.'; return; }
-    const k = (BLOCK / L_MEAS) / ds;
+    const k = (BLOCK / L_CAL) / ds;                     // 캘리브레이션 접촉점 간 거리 1360mm 기준
     cal.k = k; cal.temp = {s0: cal.s0, k};
     const shown = toCant(r.s, cal.temp);
     const kOk = Math.abs(k) > 0.8 && Math.abs(k) < 1.25;
