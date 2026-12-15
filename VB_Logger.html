@@ -81,7 +81,7 @@
   <div style="flex:1"></div>
   <button class="btn primary" onclick="startSensor()">센서 시작</button>
   <p class="sub center" id="startMsg"></p>
-  <p class="sub center">Rail Vibration Logger v0.1.0</p>
+  <p class="sub center">Rail Vibration Logger v0.1.1</p>
 </section>
 
 <!-- 기록 -->
@@ -100,6 +100,7 @@
   </div>
   <button class="btn primary" id="recBtn" onclick="recToggle()">기록 시작</button>
   <div class="center" style="margin-top:12px">
+    <div class="sub" id="wakeState" style="margin-bottom:4px"></div>
     <div class="sub" id="recState">대기 중</div>
     <div class="big" id="recTime">0:00</div>
   </div>
@@ -145,13 +146,20 @@
     <p style="margin:6px 0"><b>평균 시간별 흔들림</b>: 데이터를 몇 초 동안 평균 내면 값이 얼마나 흔들리는지 보여줍니다. 이 표가 캔트 앱의 요구사항을 지킬 수 있는지 판단하는 핵심입니다.</p>
     <p style="margin:6px 0"><b>요구사항 판정</b>: 0.5mm/2초, 1mm/3초 기준으로 이 진동 상태에서 가능한지 표시합니다.</p>
     <p style="margin:6px 0"><b>주요 주파수</b>: 진동이 몇 Hz에서 큰지 보여줍니다. 폰은 1초에 약 60번 읽기 때문에 30Hz보다 빠른 진동은 낮은 주파수로 "접혀서" 보일 수 있습니다.</p></div>
+  <div class="card"><b>화면 꺼짐 주의 (아이폰)</b>
+    <p style="margin:6px 0">화면이 꺼지거나 잠기면 크롬이 센서를 멈춰서 <b>기록도 멈춥니다</b>. 앱이 화면 꺼짐 방지를 켜지만, 확실하게 하려면:</p>
+    <ol style="margin:6px 0;padding-left:22px">
+      <li>설정 → 디스플레이 및 밝기 → <b>자동 잠금: 안 함</b> (측정 후 원래대로)</li>
+      <li><b>저전력 모드는 끄기</b> (저전력 모드에서는 자동 잠금이 30초로 고정됨)</li>
+      <li>기록 중에는 측면 버튼을 누르거나 다른 앱으로 가지 않기</li></ol>
+    <p class="sub" style="margin:4px 0 0">중간에 멈추면 결과 화면에 "기록이 중간에 멈췄습니다"로 표시되고, 그때까지의 데이터만 저장됩니다.</p></div>
   <div class="card"><b>데이터 보관</b><p style="margin:6px 0">기록은 이 스마트폰의 크롬에 저장됩니다. 크롬 데이터를 지우면 사라지므로, 현장에서 돌아오면 [CSV 저장] 또는 [공유]로 옮겨 두세요.</p></div>
 </section>
 </div>
 
 <script>
 'use strict';
-const VERSION = '0.1.0', L = 1435, G = 9.80665;
+const VERSION = '0.1.1', L = 1435, G = 9.80665;
 const $ = id => document.getElementById(id);
 const now = () => performance.now();
 const pad = n => String(n).padStart(2,'0');
@@ -212,6 +220,8 @@ let countTimer = null;
 function recToggle(){
   if(rec.on){ finishRec(true); return; }
   if(countTimer) return;
+  requestWake();                       // 사용자가 누른 순간에 다시 요청 (아이폰은 터치 직후 요청이 확실함)
+  rec.interrupted = false;
   let n = 3; $('countN').textContent = n; $('count').style.display = 'flex';
   countTimer = setInterval(() => {
     n--; if(n > 0){ $('countN').textContent = n; return; }
@@ -230,7 +240,7 @@ async function finishRec(stoppedEarly){
   if(data.length < 120){ $('recState').textContent = '데이터가 너무 적습니다 (2초 이상 기록하세요)'; return; }
   const sess = {
     ver: VERSION, date: rec.wall.toISOString(), cond: sel.cond, stage: sel.stage, memo: $('memo').value.trim(),
-    plannedSec: sel.dur, stoppedEarly: !!stoppedEarly, ua: navigator.userAgent,
+    plannedSec: sel.dur, stoppedEarly: !!stoppedEarly, interrupted: !!rec.interrupted, ua: navigator.userAgent,
     data: data.map(s => [Math.round((s.t - data[0].t) * 10) / 10, s.iv, s.ax, s.ay, s.az, s.gx, s.gy, s.gz])
   };
   sess.summary = analyze(sess.data);
@@ -340,7 +350,7 @@ function resultHTML(s, idx){
 let lastSess = null;
 function showResult(s){
   lastSess = s;
-  $('resultBody').innerHTML = resultHTML(s, 'R') + (s.id == null ? '<p class="fail">⚠ 저장 공간 문제로 기록을 보관하지 못했습니다. 지금 CSV로 저장하세요.</p>' : '');
+  $('resultBody').innerHTML = (s.interrupted ? `<div class="card" style="border:2px solid var(--down)"><b class="fail">⚠ 기록이 중간에 멈췄습니다</b><p style="margin:6px 0 0">화면이 꺼지거나 다른 앱으로 전환되어 ${s.summary.dur.toFixed(0)}초까지만 기록되었습니다. 아래 결과는 그때까지의 데이터입니다.</p></div>` : '') + resultHTML(s, 'R') + (s.id == null ? '<p class="fail">⚠ 저장 공간 문제로 기록을 보관하지 못했습니다. 지금 CSV로 저장하세요.</p>' : '');
   go('result');
   drawSpec($('specR'), s.summary.spec);
 }
@@ -362,6 +372,8 @@ function drawSpec(cv, spec){
 setInterval(() => {
   if(current !== 'rec' || !sensorOn) return;
   const t = now();
+  $('wakeState').textContent = wakeText();
+  if(rec.on && rec.data.length && t - rec.data[rec.data.length - 1].t > 1500){ rec.interrupted = true; finishRec(true); return; }   // 센서가 1.5초 이상 멈춤
   const last1 = live.filter(s => s.t >= t - 1000);
   $('lvRate').textContent = last1.length + ' Hz';
   const c1 = last1.map(s => s.c);
@@ -418,7 +430,7 @@ async function renderList(){
   if(!all.length){ $('listBody').innerHTML = '<p class="sub center">아직 기록이 없습니다.</p>'; return; }
   $('listBody').innerHTML = all.map(s => {
     const A = s.summary, d = new Date(s.date);
-    return `<div class="card sess"><h3>${s.cond}${s.stage !== '해당 없음' ? ' · ' + s.stage : ''}</h3>
+    return `<div class="card sess"><h3>${s.cond}${s.stage !== '해당 없음' ? ' · ' + s.stage : ''}${s.interrupted ? ' <span class="fail" style="font-size:16px">⚠ 중단</span>' : ''}</h3>
       <div class="sub">${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())} · ${A.dur.toFixed(0)}초${s.memo ? ' · ' + s.memo : ''}</div>
       <table style="margin-top:6px"><tr><td>잡음 (1개 값)</td><td>±${f2(A.sigma1 * 2)}</td></tr>
       <tr><td>0.5mm · 2초</td><td>${verdict(A.reqA, 0.12)}</td></tr><tr><td>1mm · 3초</td><td>${verdict(A.reqB, 0.25)}</td></tr></table>
@@ -434,7 +446,7 @@ function csvOf(s){
   const A = s.summary, q = v => `"${String(v).replace(/"/g,'""')}"`;
   const head = [
     `# Rail Vibration Logger v${s.ver}`, `# date,${s.date}`, `# condition,${q(s.cond)}`, `# stage,${q(s.stage)}`, `# memo,${q(s.memo)}`,
-    `# duration_s,${A.dur.toFixed(2)}`, `# samples,${A.n}`, `# rate_hz,${A.rate.toFixed(2)}`, `# sigma1_mm,${A.sigma1.toFixed(4)}`,
+    `# duration_s,${A.dur.toFixed(2)}`, `# interrupted,${s.interrupted ? 'yes' : 'no'}`, `# samples,${A.n}`, `# rate_hz,${A.rate.toFixed(2)}`, `# sigma1_mm,${A.sigma1.toFixed(4)}`,
     ...A.tauRows.map(r => `# avg_sigma_${r.tau}s_mm,${isFinite(r.meas) ? r.meas.toFixed(4) : ''}`),
     `# user_agent,${q(s.ua)}`,
     `# columns: t_ms=기록 시작부터 시간, interval_ms=브라우저 보고 간격, a*=accelerationIncludingGravity(m/s2), g*=rotationRate(deg/s, alpha/beta/gamma), cant_mm=1435*ay/|a|`,
@@ -471,7 +483,17 @@ async function exportSummary(){
 /* ---------------- 화면 꺼짐 방지 / 회전 ---------------- */
 let wake = null;
 async function requestWake(){ try{ if('wakeLock' in navigator && !wake){ wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } }catch(e){} }
-document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && sensorOn) requestWake(); });
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'hidden'){
+    // 화면이 꺼지거나 다른 앱으로 가면 브라우저가 센서를 멈춤 → 기록을 그 시점에서 끝내고 '중단'으로 표시
+    if(countTimer){ clearInterval(countTimer); countTimer = null; $('count').style.display = 'none'; }
+    if(rec.on){ rec.interrupted = true; finishRec(true); }
+  } else if(sensorOn) requestWake();
+});
+function wakeText(){
+  if(!('wakeLock' in navigator)) return '⚠ 화면 꺼짐 방지 미지원 — 아이폰 설정에서 자동 잠금을 "안 함"으로 하세요';
+  return wake && !wake.released ? '🔆 화면 꺼짐 방지: 켜짐' : '⚠ 화면 꺼짐 방지: 꺼짐 — [기록 시작]을 누르면 다시 켭니다';
+}
 function applyRotation(){
   const app = $('app'), W = innerWidth, H = innerHeight;
   const a = screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : (typeof window.orientation === 'number' ? (window.orientation + 360) % 360 : 0);
