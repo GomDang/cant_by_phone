@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e11">
+<title>Rail Vibration Logger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  @font-face{font-family:'Paperozi';src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/2408-3@1.0/Paperlogy-4Regular.woff2') format('woff2');font-weight:400;font-display:swap;}
+  @font-face{font-family:'Paperozi';src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/2408-3@1.0/Paperlogy-6SemiBold.woff2') format('woff2');font-weight:600;font-display:swap;}
+  @font-face{font-family:'Paperozi';src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/2408-3@1.0/Paperlogy-7Bold.woff2') format('woff2');font-weight:700;font-display:swap;}
+  :root{
+    --canvas:#0b0e11; --card:#1e2329; --elev:#2b3139; --line:#2b3139;
+    --body:#eaecef; --white:#fff; --muted:#8a93a2; --muted2:#a3abb6;
+    --primary:#fcd535; --primary-active:#f0b90b; --on-primary:#181a20; --down:#f6465d; --ok:#fcd535;
+    --font:'Paperozi',-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+    --num:'IBM Plex Sans','Paperozi',-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; background:var(--canvas); color:var(--body); font-family:var(--font); font-size:18px;
+    word-break:keep-all; overflow-wrap:break-word; -webkit-user-select:none; user-select:none;}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
+  .screen{display:none; flex-direction:column; min-height:100vh; min-height:var(--appH,100dvh); padding:14px 16px 20px;}
+  .screen.active{display:flex;}
+  header{display:flex; align-items:center; gap:12px; min-height:60px; margin-bottom:10px; border-bottom:1px solid var(--line); padding-bottom:8px;}
+  header h1{font-size:23px; margin:0; color:var(--white);}
+  .tabs{display:flex; gap:8px; margin-bottom:10px;}
+  .tabs button{flex:1; min-height:52px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--white); font:600 19px var(--font);}
+  .tabs button.on{border:2px solid var(--primary); color:var(--primary);}
+  .btn{display:block; width:100%; min-height:64px; border:none; border-radius:6px; font:700 22px var(--font); background:var(--card); color:var(--white); margin:8px 0;}
+  .btn.primary{background:var(--primary); color:var(--on-primary);}
+  .btn.primary:active{background:var(--primary-active);}
+  .btn.stop{background:var(--down); color:#fff;}
+  .btn:disabled{opacity:.4;}
+  .card{background:var(--card); border-radius:12px; padding:14px 16px; margin:8px 0;}
+  .lbl{font-size:16px; color:var(--muted2); margin:10px 0 6px;}
+  .chips{display:flex; flex-wrap:wrap; gap:8px;}
+  .chips button{min-height:48px; padding:0 14px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--white); font:600 17px var(--font);}
+  .chips button.on{background:var(--primary); color:var(--on-primary); border-color:var(--primary);}
+  input[type=text]{width:100%; height:52px; border-radius:6px; border:1px solid var(--elev); background:var(--canvas); color:var(--white);
+    font:500 18px var(--font); padding:0 12px; -webkit-user-select:text; user-select:text;}
+  .big{font-family:var(--num); font-size:64px; font-weight:700; text-align:center; color:var(--white); line-height:1.1; font-variant-numeric:tabular-nums;}
+  .big.rec{color:var(--primary);}
+  .sub{font-size:16px; color:var(--muted2);}
+  .center{text-align:center;}
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+  .grid div{background:var(--card); border-radius:12px; padding:10px 12px;}
+  .grid span{display:block; font-size:15px; color:var(--muted2);}
+  .grid b{display:block; font-family:var(--num); font-size:24px; color:var(--white); margin-top:2px; font-variant-numeric:tabular-nums;}
+  canvas{width:100%; display:block; background:var(--card); border-radius:12px; margin-top:8px;}
+  table{width:100%; border-collapse:collapse; font-size:17px;}
+  td,th{padding:7px 4px; border-bottom:1px solid var(--line); text-align:right; font-family:var(--num); font-variant-numeric:tabular-nums;}
+  th{color:var(--muted2); font:600 15px var(--font); text-align:right;}
+  td:first-child,th:first-child{text-align:left; font-family:var(--font);}
+  tr:last-child td{border-bottom:none;}
+  .pass{color:var(--ok); font-weight:700;} .fail{color:var(--down); font-weight:700;}
+  .sess h3{margin:0 0 4px; font-size:19px; color:var(--white);}
+  .row2{display:flex; gap:8px;} .row2 .btn{flex:1; min-height:52px; font-size:18px;}
+  .count{position:fixed; inset:0; background:rgba(11,14,17,.95); display:none; align-items:center; justify-content:center; flex-direction:column; z-index:50;}
+  .count b{font-family:var(--num); font-size:140px; color:var(--primary);}
+  .count p{font-size:24px; font-weight:700; color:#fff;}
+  #app{position:relative;}
+  #app.rot{position:fixed; top:0; left:0; transform-origin:0 0; overflow-y:auto; overflow-x:hidden;}
+</style>
+</head>
+<body>
+<div id="app">
+<div class="count" id="count"><b id="countN">3</b><p>스마트폰에서 손을 떼세요</p></div>
+
+<!-- 시작 -->
+<section class="screen active" id="scr-start">
+  <header><h1>Rail Vibration Logger</h1></header>
+  <div class="card">
+    <p style="margin:0 0 8px">작업 중인 멀티플타이탬퍼의 진동이 수평계 위 스마트폰에 얼마나 전달되는지 기록합니다.</p>
+    <p class="sub" style="margin:0">기록한 원시 데이터는 스마트폰에 저장되고, CSV 파일로 저장하거나 공유할 수 있습니다.</p>
+  </div>
+  <div class="card"><p style="margin:0">🌐 이 앱은 크롬(Chrome)에 최적화 되었습니다.</p></div>
+  <div style="flex:1"></div>
+  <button class="btn primary" onclick="startSensor()">센서 시작</button>
+  <p class="sub center" id="startMsg"></p>
+  <p class="sub center">Rail Vibration Logger v0.1.0</p>
+</section>
+
+<!-- 기록 -->
+<section class="screen" id="scr-rec">
+  <header><h1>진동 기록</h1></header>
+  <div class="tabs"><button class="on">기록</button><button onclick="go('list')">기록 목록</button><button onclick="go('help')">방법</button></div>
+  <div id="setup">
+    <div class="lbl">MTT 상태</div>
+    <div class="chips" id="condChips"></div>
+    <div class="lbl">작업 단계 / 장비</div>
+    <div class="chips" id="stageChips"></div>
+    <div class="lbl">메모 (위치 km, 수평계 위치, 거치 방법 등)</div>
+    <input type="text" id="memo" placeholder="123k450 / 트로리 앞 1m / 거치대 A">
+    <div class="lbl">기록 시간</div>
+    <div class="chips" id="durChips"></div>
+  </div>
+  <button class="btn primary" id="recBtn" onclick="recToggle()">기록 시작</button>
+  <div class="center" style="margin-top:12px">
+    <div class="sub" id="recState">대기 중</div>
+    <div class="big" id="recTime">0:00</div>
+  </div>
+  <div class="grid" style="margin-top:6px">
+    <div><span>샘플링</span><b id="lvRate">-</b></div>
+    <div><span>기울기 잡음 (1개 값, ±2σ)</span><b id="lvNoise">-</b></div>
+    <div><span>1초 평균 흔들림 (±2σ)</span><b id="lvAvg">-</b></div>
+    <div><span>회전속도 최대</span><b id="lvGyro">-</b></div>
+  </div>
+  <canvas id="lvChart" style="height:150px"></canvas>
+  <p class="sub center" style="margin:4px 0 0">최근 5초 · 캔트 환산(mm) · 회색=센서값, 노랑=1초 평균</p>
+</section>
+
+<!-- 결과 -->
+<section class="screen" id="scr-result">
+  <header><h1>기록 결과</h1></header>
+  <div id="resultBody"></div>
+  <div class="row2"><button class="btn" onclick="go('rec')">새 기록</button><button class="btn" onclick="go('list')">기록 목록</button></div>
+</section>
+
+<!-- 목록 -->
+<section class="screen" id="scr-list">
+  <header><h1>기록 목록</h1></header>
+  <div class="tabs"><button onclick="go('rec')">기록</button><button class="on">기록 목록</button><button onclick="go('help')">방법</button></div>
+  <button class="btn" onclick="exportSummary()">📋 전체 요약 CSV 저장</button>
+  <div id="listBody"></div>
+</section>
+
+<!-- 방법 -->
+<section class="screen" id="scr-help">
+  <header><h1>측정 방법</h1></header>
+  <div class="tabs"><button onclick="go('rec')">기록</button><button onclick="go('list')">기록 목록</button><button class="on">방법</button></div>
+  <div class="card"><b>준비</b><ol style="margin:6px 0;padding-left:22px">
+    <li>수평계를 좌우 레일에 걸쳐 놓고, 캔트 측정 때와 똑같이 스마트폰을 거치대에 올립니다.</li>
+    <li>스마트폰 화면이 꺼지지 않도록 충전기를 연결해 두면 좋습니다.</li></ol></div>
+  <div class="card"><b>기록 순서 (같은 위치에서)</b><ol style="margin:6px 0;padding-left:22px">
+    <li><b>엔진 정지</b> — 기준값(폰 자체 잡음)</li>
+    <li><b>엔진 공회전</b></li>
+    <li><b>작업 중</b> — 다짐(탬핑), 리프팅·라이닝, 진동 최대 상태 등 단계별로</li>
+    <li>가능하면 수평계 위치(트로리에서 가까운 곳/먼 곳)를 바꿔 반복</li></ol>
+    <p class="sub" style="margin:4px 0 0">[기록 시작]을 누르면 3초 뒤에 기록이 시작됩니다. 그 사이 스마트폰에서 손을 떼세요. 기록 중에는 수평계와 폰을 건드리지 마세요.</p></div>
+  <div class="card"><b>결과 보는 법</b>
+    <p style="margin:6px 0"><b>평균 시간별 흔들림</b>: 데이터를 몇 초 동안 평균 내면 값이 얼마나 흔들리는지 보여줍니다. 이 표가 캔트 앱의 요구사항을 지킬 수 있는지 판단하는 핵심입니다.</p>
+    <p style="margin:6px 0"><b>요구사항 판정</b>: 0.5mm/2초, 1mm/3초 기준으로 이 진동 상태에서 가능한지 표시합니다.</p>
+    <p style="margin:6px 0"><b>주요 주파수</b>: 진동이 몇 Hz에서 큰지 보여줍니다. 폰은 1초에 약 60번 읽기 때문에 30Hz보다 빠른 진동은 낮은 주파수로 "접혀서" 보일 수 있습니다.</p></div>
+  <div class="card"><b>데이터 보관</b><p style="margin:6px 0">기록은 이 스마트폰의 크롬에 저장됩니다. 크롬 데이터를 지우면 사라지므로, 현장에서 돌아오면 [CSV 저장] 또는 [공유]로 옮겨 두세요.</p></div>
+</section>
+</div>
+
+<script>
+'use strict';
+const VERSION = '0.1.0', L = 1435, G = 9.80665;
+const $ = id => document.getElementById(id);
+const now = () => performance.now();
+const pad = n => String(n).padStart(2,'0');
+const mean = a => a.reduce((x,y)=>x+y,0) / (a.length || 1);
+const sd = a => { if(a.length < 2) return NaN; const m = mean(a); return Math.sqrt(a.reduce((s,v)=>s+(v-m)*(v-m),0)/(a.length-1)); };
+const f1 = v => isFinite(v) ? v.toFixed(1) : '-';
+const f2 = v => isFinite(v) ? v.toFixed(2) : '-';
+
+/* ---------------- 화면 ---------------- */
+let current = 'start';
+function go(n){
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  $('scr-' + n).classList.add('active'); current = n;
+  if(n === 'list') renderList();
+  window.scrollTo(0,0); $('app').scrollTop = 0;
+}
+
+/* ---------------- 선택 항목 ---------------- */
+const COND = ['엔진 정지','엔진 공회전','작업 중','주행 중','기타'];
+const STAGE = ['해당 없음','다짐(탬핑)','리프팅·라이닝','진동기 작동','유압펌프 최대','이동(작업 사이)'];
+const DUR = [30, 60, 120];
+const sel = {cond: '엔진 정지', stage: '해당 없음', dur: 60};
+function chips(id, list, key, fmt){
+  $(id).innerHTML = list.map(v => `<button data-v="${v}" class="${sel[key]==v?'on':''}">${fmt?fmt(v):v}</button>`).join('');
+  $(id).querySelectorAll('button').forEach(b => b.onclick = () => { if(rec.on) return; sel[key] = key==='dur' ? +b.dataset.v : b.dataset.v; chips(id, list, key, fmt); });
+}
+chips('condChips', COND, 'cond'); chips('stageChips', STAGE, 'stage'); chips('durChips', DUR, 'dur', v => v + '초');
+
+/* ---------------- 수집 ---------------- */
+let sensorOn = false;
+const live = [];          // 최근 6초 (화면용)
+const rec = {on:false, t0:0, data:[]};
+function onMotion(e){
+  const a = e.accelerationIncludingGravity; if(!a || a.y == null) return;
+  const r = e.rotationRate || {};
+  const t = now();
+  const g = Math.hypot(a.x, a.y, a.z) || G;
+  const s = {t, iv: e.interval || 0, ax: a.x, ay: a.y, az: a.z, gx: r.alpha || 0, gy: r.beta || 0, gz: r.gamma || 0, c: L * a.y / g};
+  live.push(s); while(live.length && live[0].t < t - 6000) live.shift();
+  if(rec.on) rec.data.push(s);
+}
+async function startSensor(){
+  try{
+    if(typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function'){
+      const p = await DeviceMotionEvent.requestPermission();
+      if(p !== 'granted'){ $('startMsg').textContent = '동작 센서 권한이 필요합니다.'; return; }
+    }
+  }catch(err){ $('startMsg').textContent = 'HTTPS 주소에서 열었는지 확인하세요.'; return; }
+  window.addEventListener('devicemotion', onMotion);
+  sensorOn = true;
+  try{ if(/Android/i.test(navigator.userAgent) && document.fullscreenEnabled) await document.documentElement.requestFullscreen({navigationUI:'hide'}); }catch(e){}
+  try{ await screen.orientation.lock('portrait'); }catch(e){}
+  requestWake(); applyRotation(); go('rec');
+}
+
+/* ---------------- 기록 ---------------- */
+let countTimer = null;
+function recToggle(){
+  if(rec.on){ finishRec(true); return; }
+  if(countTimer) return;
+  let n = 3; $('countN').textContent = n; $('count').style.display = 'flex';
+  countTimer = setInterval(() => {
+    n--; if(n > 0){ $('countN').textContent = n; return; }
+    clearInterval(countTimer); countTimer = null; $('count').style.display = 'none';
+    rec.on = true; rec.t0 = now(); rec.data = []; rec.wall = new Date();
+    $('recBtn').textContent = '기록 중지'; $('recBtn').className = 'btn stop';
+    $('setup').style.opacity = .4;
+    if(navigator.vibrate) navigator.vibrate(60);
+  }, 1000);
+}
+async function finishRec(stoppedEarly){
+  rec.on = false;
+  $('recBtn').textContent = '기록 시작'; $('recBtn').className = 'btn primary'; $('setup').style.opacity = 1;
+  if(navigator.vibrate) navigator.vibrate([60,80,60]);
+  const data = rec.data.filter(s => s.t - rec.t0 >= 500);    // 시작 직후 0.5초는 버림 (손 뗀 직후 흔들림)
+  if(data.length < 120){ $('recState').textContent = '데이터가 너무 적습니다 (2초 이상 기록하세요)'; return; }
+  const sess = {
+    ver: VERSION, date: rec.wall.toISOString(), cond: sel.cond, stage: sel.stage, memo: $('memo').value.trim(),
+    plannedSec: sel.dur, stoppedEarly: !!stoppedEarly, ua: navigator.userAgent,
+    data: data.map(s => [Math.round((s.t - data[0].t) * 10) / 10, s.iv, s.ax, s.ay, s.az, s.gx, s.gy, s.gz])
+  };
+  sess.summary = analyze(sess.data);
+  try{ sess.id = await dbPut(sess); }catch(e){ sess.id = null; }
+  showResult(sess);
+}
+
+/* ---------------- 분석 ---------------- */
+// 열: 0 t(ms) 1 interval 2 ax 3 ay 4 az 5 gx 6 gy 7 gz
+function analyze(D){
+  const n = D.length, dur = (D[n-1][0] - D[0][0]) / 1000;
+  const dts = []; for(let i = 1; i < n; i++) dts.push(D[i][0] - D[i-1][0]);
+  const rate = (n - 1) / dur;
+  const gaps = dts.filter(d => d > 50).length;
+  const c = D.map(r => L * r[3] / Math.hypot(r[2], r[3], r[4]));
+  let step = Infinity; for(let i = 1; i < n; i++){ const d = Math.abs(D[i][3] - D[i-1][3]); if(d > 1e-9 && d < step) step = d; }
+  const sigma1 = sd(c);
+  // 평균 시간별 흔들림: 겹치지 않는 구간 평균들의 표준편차
+  const taus = [0.25, 0.5, 1, 2, 3, 5];
+  const tauRows = taus.map(tau => {
+    const m = Math.max(1, Math.round(tau * rate)), blocks = [];
+    for(let i = 0; i + m <= n; i += m) blocks.push(mean(c.slice(i, i + m)));
+    const meas = blocks.length >= 4 ? sd(blocks) : NaN;
+    return {tau, blocks: blocks.length, meas, white: sigma1 / Math.sqrt(m)};
+  });
+  const pick = tau => tauRows.find(r => r.tau === tau);
+  // 요구사항 판정: 0.5mm/2초 → 2초 평균 σ ≤ 0.12, 1mm/3초 → 3초 평균 σ ≤ 0.25
+  const reqA = pick(2).meas, reqB = pick(3).meas;
+  // 진동 크기 (평균 제거 후 RMS)
+  const rms = k => { const v = D.map(r => r[k]); const m = mean(v); return Math.sqrt(mean(v.map(x => (x-m)*(x-m)))); };
+  const peak = k => { const v = D.map(r => r[k]); const m = mean(v); return Math.max(...v.map(x => Math.abs(x-m))); };
+  const gmag = D.map(r => Math.hypot(r[5], r[6], r[7]));
+  const spec = welch(c, rate);
+  const peaks = topPeaks(spec, 3);
+  return {
+    n, dur, rate, dtSd: sd(dts), gaps, stepMm: L * step / G, sigma1, tauRows,
+    reqA: {sigma: reqA, pass: reqA <= 0.12}, reqB: {sigma: reqB, pass: reqB <= 0.25},
+    accRms: [rms(2), rms(3), rms(4)], accPeak: [peak(2), peak(3), peak(4)],
+    gyroRms: Math.sqrt(mean(gmag.map(v => v*v))), gyroPeak: Math.max(...gmag),
+    spec, peaks, mean: mean(c)
+  };
+}
+// Welch 스펙트럼 (256점, Hann, 50% 겹침) → 진폭 스펙트럼 (mm)
+function welch(x, fs){
+  const N = 256; if(x.length < N) return {f:[], p:[]};
+  const w = Array.from({length:N}, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)));
+  const wsum = w.reduce((a,b)=>a+b,0);
+  const acc = new Float64Array(N/2 + 1); let cnt = 0;
+  for(let s = 0; s + N <= x.length; s += N/2){
+    const seg = x.slice(s, s + N), m = mean(seg);
+    const re = seg.map((v, i) => (v - m) * w[i]), im = new Array(N).fill(0);
+    fft(re, im);
+    for(let k = 0; k <= N/2; k++) acc[k] += Math.hypot(re[k], im[k]) * 2 / wsum;
+    cnt++;
+  }
+  return {f: Array.from(acc, (_, k) => k * fs / N), p: Array.from(acc, v => v / cnt)};
+}
+function fft(re, im){
+  const n = re.length;
+  for(let i = 1, j = 0; i < n; i++){ let bit = n >> 1; for(; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+    if(i < j){ [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for(let len = 2; len <= n; len <<= 1){
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for(let i = 0; i < n; i += len){ let cr = 1, ci = 0;
+      for(let k = 0; k < len/2; k++){
+        const ur = re[i+k], ui = im[i+k], vr = re[i+k+len/2]*cr - im[i+k+len/2]*ci, vi = re[i+k+len/2]*ci + im[i+k+len/2]*cr;
+        re[i+k] = ur + vr; im[i+k] = ui + vi; re[i+k+len/2] = ur - vr; im[i+k+len/2] = ui - vi;
+        const nr = cr*wr - ci*wi; ci = cr*wi + ci*wr; cr = nr; } } }
+}
+function topPeaks(spec, k){
+  const out = [];
+  for(let i = 2; i < spec.p.length - 1; i++)
+    if(spec.p[i] > spec.p[i-1] && spec.p[i] >= spec.p[i+1]) out.push({f: spec.f[i], a: spec.p[i]});
+  return out.sort((a,b) => b.a - a.a).slice(0, k);
+}
+
+/* ---------------- 결과 표시 ---------------- */
+function verdict(r, lim){ return isFinite(r.sigma) ? `<span class="${r.pass?'pass':'fail'}">${r.pass?'가능':'어려움'}</span> <span class="sub">(σ ${f2(r.sigma)} / 기준 ${lim})</span>` : '<span class="sub">기록이 짧아 판정 불가</span>'; }
+function resultHTML(s, idx){
+  const A = s.summary;
+  const tau = A.tauRows.map(r => `<tr><td>${r.tau}초</td><td>${f2(r.meas * 2)}</td><td>${f2(r.white * 2)}</td><td>${isFinite(r.meas) ? (r.meas / r.white).toFixed(1) : '-'}</td></tr>`).join('');
+  const d = new Date(s.date);
+  return `
+  <div class="card">
+    <h3 style="margin:0 0 4px;font-size:20px;color:#fff">${s.cond}${s.stage !== '해당 없음' ? ' · ' + s.stage : ''}</h3>
+    <div class="sub">${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} · ${A.dur.toFixed(1)}초 · ${A.n}개${s.memo ? ' · ' + s.memo : ''}</div>
+  </div>
+  <div class="card"><b>요구사항 판정</b>
+    <table style="margin-top:6px"><tr><td>허용 0.5mm · 2초</td><td style="text-align:right">${verdict(A.reqA, 0.12)}</td></tr>
+    <tr><td>허용 1mm · 3초</td><td style="text-align:right">${verdict(A.reqB, 0.25)}</td></tr></table></div>
+  <div class="grid">
+    <div><span>샘플링</span><b>${A.rate.toFixed(1)} Hz</b></div>
+    <div><span>간격 흔들림 / 끊김</span><b>${f1(A.dtSd)}ms / ${A.gaps}</b></div>
+    <div><span>기울기 잡음 (1개 값, ±2σ)</span><b>±${f2(A.sigma1 * 2)}</b></div>
+    <div><span>센서값 최소 단위</span><b>${isFinite(A.stepMm) ? (A.stepMm < 0.01 ? '<0.01' : f2(A.stepMm)) : '-'} mm</b></div>
+    <div><span>가속도 RMS (x/y/z)</span><b style="font-size:19px">${A.accRms.map(v => v.toFixed(3)).join(' / ')}</b></div>
+    <div><span>회전속도 RMS / 최대</span><b>${f1(A.gyroRms)} / ${f1(A.gyroPeak)}°/s</b></div>
+  </div>
+  <div class="card"><b>평균 시간별 흔들림</b> <span class="sub">(캔트 mm, ±2σ)</span>
+    <table style="margin-top:6px"><tr><th>평균 시간</th><th>실측</th><th>이론*</th><th>배율</th></tr>${tau}</table>
+    <p class="sub" style="margin:6px 0 0">* 잡음이 완전히 무작위일 때의 값. 배율이 1보다 크면 느린 출렁임(앨리어싱 등)이 있어 평균으로 잘 줄지 않는다는 뜻입니다.</p></div>
+  <div class="card"><b>주요 주파수</b> <span class="sub">(기울기 축, 0~${(A.rate/2).toFixed(0)}Hz)</span>
+    <p style="margin:6px 0 0;font-family:var(--num)">${A.peaks.map(p => `${p.f.toFixed(1)}Hz (${p.a.toFixed(2)}mm)`).join(' · ') || '-'}</p>
+    <canvas id="spec${idx}" style="height:140px"></canvas></div>
+  <div class="row2"><button class="btn" onclick="exportCSV(${s.id})">💾 CSV 저장</button><button class="btn" onclick="shareCSV(${s.id})">📤 공유</button></div>`;
+}
+let lastSess = null;
+function showResult(s){
+  lastSess = s;
+  $('resultBody').innerHTML = resultHTML(s, 'R') + (s.id == null ? '<p class="fail">⚠ 저장 공간 문제로 기록을 보관하지 못했습니다. 지금 CSV로 저장하세요.</p>' : '');
+  go('result');
+  drawSpec($('specR'), s.summary.spec);
+}
+function drawSpec(cv, spec){
+  if(!cv || !spec.f.length) return;
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const x = cv.getContext('2d'); x.scale(dpr, dpr);
+  const mx = Math.max(...spec.p.slice(1)) || 1, fmax = spec.f[spec.f.length - 1];
+  const pl = 8, pr = 8, pt = 10, pb = 22;
+  x.strokeStyle = '#2b3139'; x.fillStyle = '#a3abb6'; x.font = '13px sans-serif';
+  for(let f = 0; f <= fmax; f += 5){ const X = pl + f / fmax * (W - pl - pr); x.beginPath(); x.moveTo(X, pt); x.lineTo(X, H - pb); x.stroke(); x.fillText(f + '', X - 4, H - 6); }
+  x.strokeStyle = '#fcd535'; x.lineWidth = 2; x.beginPath();
+  spec.f.forEach((f, i) => { if(i === 0) return; const X = pl + f / fmax * (W - pl - pr), Y = H - pb - spec.p[i] / mx * (H - pt - pb); i === 1 ? x.moveTo(X, Y) : x.lineTo(X, Y); });
+  x.stroke();
+}
+
+/* ---------------- 실시간 화면 ---------------- */
+setInterval(() => {
+  if(current !== 'rec' || !sensorOn) return;
+  const t = now();
+  const last1 = live.filter(s => s.t >= t - 1000);
+  $('lvRate').textContent = last1.length + ' Hz';
+  const c1 = last1.map(s => s.c);
+  $('lvNoise').textContent = c1.length > 5 ? '±' + f2(2 * sd(c1)) : '-';
+  // 1초 평균값들의 흔들림 (최근 5초, 0.1초 간격)
+  const avgs = [];
+  for(let k = 0; k < 40; k++){ const te = t - k * 100; const w = live.filter(s => s.t <= te && s.t > te - 1000); if(w.length > 10) avgs.push(mean(w.map(s => s.c))); }
+  $('lvAvg').textContent = avgs.length > 10 ? '±' + f2(2 * sd(avgs)) : '-';
+  const g1 = live.filter(s => s.t >= t - 1000).map(s => Math.hypot(s.gx, s.gy, s.gz));
+  $('lvGyro').textContent = g1.length ? f1(Math.max(...g1)) + ' °/s' : '-';
+  if(rec.on){
+    const el = (t - rec.t0) / 1000;
+    $('recTime').textContent = `${Math.floor(el / 60)}:${pad(Math.floor(el % 60))}`;
+    $('recTime').className = 'big rec';
+    $('recState').textContent = `기록 중 · ${rec.data.length}개 · ${sel.dur}초 중`;
+    if(el >= sel.dur + 0.5) finishRec(false);
+  } else { $('recTime').className = 'big'; if(!countTimer) $('recState').textContent = '대기 중'; }
+  drawLive(t);
+}, 100);
+function drawLive(t){
+  const cv = $('lvChart'), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if(cv.width !== W * dpr){ cv.width = W * dpr; cv.height = H * dpr; }
+  const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
+  const pts = live.filter(s => s.t >= t - 5000); if(pts.length < 2) return;
+  const m = mean(pts.map(s => s.c)); let sp = 1; pts.forEach(s => sp = Math.max(sp, Math.abs(s.c - m)));
+  const X = tt => 40 + (tt - (t - 5000)) / 5000 * (W - 48), Y = v => H / 2 - (v - m) / sp * (H / 2 - 10);
+  x.fillStyle = '#a3abb6'; x.font = '13px sans-serif'; x.fillText('±' + sp.toFixed(1), 2, 16);
+  x.strokeStyle = '#707a8a'; x.lineWidth = 1; x.beginPath(); pts.forEach((s, i) => i ? x.lineTo(X(s.t), Y(s.c)) : x.moveTo(X(s.t), Y(s.c))); x.stroke();
+  x.strokeStyle = '#fcd535'; x.lineWidth = 3; x.beginPath(); let first = true;
+  pts.forEach(s => { const w = live.filter(q => q.t <= s.t && q.t > s.t - 1000); if(w.length < 10) return; const v = mean(w.map(q => q.c)); first ? x.moveTo(X(s.t), Y(v)) : x.lineTo(X(s.t), Y(v)); first = false; });
+  x.stroke();
+}
+
+/* ---------------- 저장소 (IndexedDB) ---------------- */
+let dbp = null;
+function db(){
+  if(dbp) return dbp;
+  dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('rail-vibration-logger', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('sessions', {keyPath: 'id', autoIncrement: true});
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function tx(mode, fn){ const d = await db(); return new Promise((res, rej) => { const t = d.transaction('sessions', mode); const st = t.objectStore('sessions'); const q = fn(st); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); }
+const dbPut = s => { const c = Object.assign({}, s); delete c.id; return tx('readwrite', st => st.add(c)); };
+const dbAll = () => tx('readonly', st => st.getAll());
+const dbGet = id => tx('readonly', st => st.get(id));
+const dbDel = id => tx('readwrite', st => st.delete(id));
+
+async function renderList(){
+  let all = []; try{ all = await dbAll(); }catch(e){}
+  all.sort((a, b) => b.id - a.id);
+  if(!all.length){ $('listBody').innerHTML = '<p class="sub center">아직 기록이 없습니다.</p>'; return; }
+  $('listBody').innerHTML = all.map(s => {
+    const A = s.summary, d = new Date(s.date);
+    return `<div class="card sess"><h3>${s.cond}${s.stage !== '해당 없음' ? ' · ' + s.stage : ''}</h3>
+      <div class="sub">${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())} · ${A.dur.toFixed(0)}초${s.memo ? ' · ' + s.memo : ''}</div>
+      <table style="margin-top:6px"><tr><td>잡음 (1개 값)</td><td>±${f2(A.sigma1 * 2)}</td></tr>
+      <tr><td>0.5mm · 2초</td><td>${verdict(A.reqA, 0.12)}</td></tr><tr><td>1mm · 3초</td><td>${verdict(A.reqB, 0.25)}</td></tr></table>
+      <div class="row2"><button class="btn" onclick="openSess(${s.id})">자세히</button><button class="btn" onclick="exportCSV(${s.id})">💾 CSV</button><button class="btn" onclick="delSess(${s.id})">🗑</button></div></div>`;
+  }).join('');
+}
+async function openSess(id){ const s = await dbGet(id); if(s) showResult(s); }
+async function delSess(id){ if(!confirm('이 기록을 삭제할까요? 되돌릴 수 없습니다.')) return; await dbDel(id); renderList(); }
+
+/* ---------------- CSV 저장 / 공유 ---------------- */
+function fileName(s){ const d = new Date(s.date); return `RVL_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${s.cond.replace(/\s/g,'')}.csv`; }
+function csvOf(s){
+  const A = s.summary, q = v => `"${String(v).replace(/"/g,'""')}"`;
+  const head = [
+    `# Rail Vibration Logger v${s.ver}`, `# date,${s.date}`, `# condition,${q(s.cond)}`, `# stage,${q(s.stage)}`, `# memo,${q(s.memo)}`,
+    `# duration_s,${A.dur.toFixed(2)}`, `# samples,${A.n}`, `# rate_hz,${A.rate.toFixed(2)}`, `# sigma1_mm,${A.sigma1.toFixed(4)}`,
+    ...A.tauRows.map(r => `# avg_sigma_${r.tau}s_mm,${isFinite(r.meas) ? r.meas.toFixed(4) : ''}`),
+    `# user_agent,${q(s.ua)}`,
+    `# columns: t_ms=기록 시작부터 시간, interval_ms=브라우저 보고 간격, a*=accelerationIncludingGravity(m/s2), g*=rotationRate(deg/s, alpha/beta/gamma), cant_mm=1435*ay/|a|`,
+    't_ms,interval_ms,ax,ay,az,galpha,gbeta,ggamma,cant_mm'
+  ];
+  const rows = s.data.map(r => [r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], (L * r[3] / Math.hypot(r[2], r[3], r[4])).toFixed(4)].join(','));
+  return '﻿' + head.concat(rows).join('\n');
+}
+function download(name, text){
+  const b = new Blob([text], {type: 'text/csv;charset=utf-8'}), u = URL.createObjectURL(b), a = document.createElement('a');
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
+}
+async function getSess(id){ return (id != null && await dbGet(id)) || lastSess; }
+async function exportCSV(id){ const s = await getSess(id); if(s) download(fileName(s), csvOf(s)); }
+async function shareCSV(id){
+  const s = await getSess(id); if(!s) return;
+  const file = new File([csvOf(s)], fileName(s), {type: 'text/csv'});
+  if(navigator.canShare && navigator.canShare({files: [file]})){ try{ await navigator.share({files: [file], title: fileName(s)}); }catch(e){} }
+  else { alert('이 브라우저는 파일 공유를 지원하지 않아 CSV로 저장합니다.'); download(fileName(s), csvOf(s)); }
+}
+async function exportSummary(){
+  const all = (await dbAll()).sort((a, b) => a.id - b.id);
+  const taus = [0.25, 0.5, 1, 2, 3, 5];
+  const head = ['id','date','condition','stage','memo','duration_s','rate_hz','gaps','sigma1_mm', ...taus.map(t => `avg_sigma_${t}s_mm`), 'req_0.5mm_2s','req_1mm_3s','acc_rms_x','acc_rms_y','acc_rms_z','gyro_rms','gyro_peak','peak1_hz','peak1_mm','peak2_hz','peak3_hz'];
+  const q = v => `"${String(v).replace(/"/g,'""')}"`;
+  const rows = all.map(s => { const A = s.summary; return [s.id, s.date, q(s.cond), q(s.stage), q(s.memo), A.dur.toFixed(1), A.rate.toFixed(1), A.gaps, A.sigma1.toFixed(3),
+    ...A.tauRows.map(r => isFinite(r.meas) ? r.meas.toFixed(3) : ''), A.reqA.pass ? 'OK' : 'NG', A.reqB.pass ? 'OK' : 'NG',
+    ...A.accRms.map(v => v.toFixed(4)), A.gyroRms.toFixed(2), A.gyroPeak.toFixed(2),
+    A.peaks[0] ? A.peaks[0].f.toFixed(2) : '', A.peaks[0] ? A.peaks[0].a.toFixed(3) : '', A.peaks[1] ? A.peaks[1].f.toFixed(2) : '', A.peaks[2] ? A.peaks[2].f.toFixed(2) : ''].join(','); });
+  const d = new Date();
+  download(`RVL_summary_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}.csv`, '﻿' + [head.join(',')].concat(rows).join('\n'));
+}
+
+/* ---------------- 화면 꺼짐 방지 / 회전 ---------------- */
+let wake = null;
+async function requestWake(){ try{ if('wakeLock' in navigator && !wake){ wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } }catch(e){} }
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && sensorOn) requestWake(); });
+function applyRotation(){
+  const app = $('app'), W = innerWidth, H = innerHeight;
+  const a = screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : (typeof window.orientation === 'number' ? (window.orientation + 360) % 360 : 0);
+  const want = (W > H && a === 90) ? -90 : (W > H && a === 270) ? 90 : 0;
+  if(!want){ app.classList.remove('rot'); app.style.cssText = ''; document.documentElement.style.removeProperty('--appH'); return; }
+  app.classList.add('rot'); app.style.width = H + 'px'; app.style.height = W + 'px';
+  app.style.transform = want === -90 ? `translateY(${H}px) rotate(-90deg)` : `translateX(${W}px) rotate(90deg)`;
+  document.documentElement.style.setProperty('--appH', W + 'px');
+}
+addEventListener('resize', () => setTimeout(applyRotation, 50));
+addEventListener('orientationchange', () => setTimeout(applyRotation, 150));
+applyRotation();
+</script>
+</body>
+</html>
